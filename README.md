@@ -123,6 +123,10 @@ Invoke-RestMethod -Method Post `
 
 The endpoint verifies the enabled Keycloak account, explicitly grants OWNER, records the bootstrap action, and refuses to run when an active OWNER already exists. Rotate/remove the bootstrap token after use. `GET /api/v1/identity/me` returns the active profile. `GET /api/v1/identity/me/authorization` returns authoritative current status and roles for the token subject; M4 services must cache that response for no more than 30 seconds and fail closed for sensitive operations when it cannot be checked. Profile and account/role administration require an active OWNER. OWNER and ADMIN grants require an approval reference; revocations remain available without one. Account linking and email-based merging are not supported.
 
+## API Gateway and backend authentication (Phase 1 M4)
+
+The Gateway routes `/api/v1/identity/**`, `/api/v1/communications/**`, `/api/v1/ai/**` and `/api/v1/llm/**` to the local services. It and every backend independently validate Keycloak JWT signature, issuer, time/expiry and `assistant-api` audience. Direct backend calls therefore also require a bearer token. Only health endpoints are public. The Gateway accepts the configured `WEB_ALLOWED_ORIGIN` (default `http://localhost:5173`) without cookie credentials and applies a 2-second connection timeout and 5-second response timeout. It does not retry writes. When business APIs are added, each service must enforce authorization and ownership using Identity's authoritative status and role endpoint with the documented 30-second account / 1-minute privileged-role / 5-minute ordinary-role cache limits.
+
 ## Build and test
 
 From the repository root:

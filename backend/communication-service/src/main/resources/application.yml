@@ -21,6 +21,11 @@ spring:
     clean-disabled: true
     create-schemas: false
 
+security:
+  tokens:
+    issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/personal-assistant-local}
+    api-audience: ${KEYCLOAK_API_AUDIENCE:assistant-api}
+
 management:
   endpoints:
     web:
