@@ -68,6 +68,39 @@ The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5
 
 Stop containers and preserve local data with `docker compose -f infrastructure/docker/docker-compose.yml down`. Adding `-v` removes the named database and broker volumes and permanently deletes their local data. Keycloak uses development mode and must stay local.
 
+## Database ownership and Flyway (Phase 1 M2)
+
+Identity and Communication share the M1 `personal_assistant` database but have separate schemas and credentials. `identity_migrator` owns `identity`; `identity_runtime` receives business-table DML there. `communication_migrator` owns `communication`; `communication_runtime` receives business-table DML there. Runtime roles cannot access Flyway history tables. Each service runs Flyway with its own migration credentials and JDBC with its runtime credentials. Neither service role can access the other schema or Keycloak's separate database. The PostgreSQL bootstrap account is used only by infrastructure initialization.
+
+On an existing M1 PostgreSQL volume, set the four service role passwords in ignored `.env`, then safely apply the role/schema setup without deleting data:
+
+```powershell
+docker compose -f infrastructure/docker/docker-compose.yml up -d postgres
+docker compose -f infrastructure/docker/docker-compose.yml exec -T postgres bash /docker-entrypoint-initdb.d/02-configure-application-roles.sh
+```
+
+On a fresh empty volume, both PostgreSQL initialization scripts run automatically. They do not rerun when `.env` changes. Never use `docker compose down -v` to apply an upgrade.
+
+Load local `.env` values into the current PowerShell process without printing them, then start either service. Flyway runs automatically at service startup and fails startup if its migration fails.
+
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*([^#=\s]+)\s*=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+    }
+}
+.\mvnw.cmd -pl backend\identity-service spring-boot:run
+.\mvnw.cmd -pl backend\communication-service spring-boot:run
+```
+
+Migration locations are `backend/identity-service/src/main/resources/db/migration/` and `backend/communication-service/src/main/resources/db/migration/`; each has its own schema-local Flyway history table. Run the PostgreSQL permission/migration integration tests with Docker Engine available:
+
+```powershell
+.\mvnw.cmd -pl backend\identity-service,backend\communication-service -am verify
+```
+
+The Testcontainers suites use the same pinned PostgreSQL 17/pgvector image as Compose. They check the real bootstrap scripts, migration constraints/indexes, allowed DML, denied DDL/cross-schema/Keycloak access, failed startup, repeated startup and a prior-version upgrade fixture.
+
 ## Build and test
 
 From the repository root:

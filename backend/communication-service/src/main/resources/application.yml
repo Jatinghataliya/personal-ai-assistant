@@ -4,6 +4,22 @@ server:
 spring:
   application:
     name: communication-service
+  datasource:
+    url: ${COMMUNICATION_DB_URL:jdbc:postgresql://localhost:5432/personal_assistant?currentSchema=communication}
+    username: ${COMMUNICATION_DB_RUNTIME_USER:communication_runtime}
+    password: ${COMMUNICATION_DB_RUNTIME_PASSWORD}
+  flyway:
+    url: ${COMMUNICATION_DB_URL:jdbc:postgresql://localhost:5432/personal_assistant?currentSchema=communication}
+    user: ${COMMUNICATION_DB_MIGRATOR_USER:communication_migrator}
+    password: ${COMMUNICATION_DB_MIGRATOR_PASSWORD}
+    schemas: communication
+    default-schema: communication
+    table: communication_flyway_schema_history
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    clean-disabled: true
+    create-schemas: false
 
 management:
   endpoints:

@@ -4,6 +4,22 @@ server:
 spring:
   application:
     name: identity-service
+  datasource:
+    url: ${IDENTITY_DB_URL:jdbc:postgresql://localhost:5432/personal_assistant?currentSchema=identity}
+    username: ${IDENTITY_DB_RUNTIME_USER:identity_runtime}
+    password: ${IDENTITY_DB_RUNTIME_PASSWORD}
+  flyway:
+    url: ${IDENTITY_DB_URL:jdbc:postgresql://localhost:5432/personal_assistant?currentSchema=identity}
+    user: ${IDENTITY_DB_MIGRATOR_USER:identity_migrator}
+    password: ${IDENTITY_DB_MIGRATOR_PASSWORD}
+    schemas: identity
+    default-schema: identity
+    table: identity_flyway_schema_history
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    clean-disabled: true
+    create-schemas: false
 
 management:
   endpoints:
