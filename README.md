@@ -53,6 +53,21 @@ Each service exposes Actuator health and info endpoints. Health details are hidd
 
 The Maven Wrapper downloads and runs the configured Maven distribution. A separate Maven installation is not required.
 
+## Local infrastructure (Phase 1 M1)
+
+Docker Desktop or another Docker Engine with Compose v2 is required. From the repository root, copy `.env.example` to `.env` and set unique disposable passwords for local use. `.env` is ignored by Git; never put production credentials there.
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and set all password values before starting
+docker compose -f infrastructure/docker/docker-compose.yml up -d
+docker compose -f infrastructure/docker/docker-compose.yml ps
+```
+
+The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5432`, RabbitMQ AMQP at `localhost:5672` and management UI at `localhost:15672`, and Keycloak at `localhost:8180`. Keycloak readiness is `http://localhost:9000/health/ready`; local realm discovery is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`. The first startup creates separate `personal_assistant` and `keycloak` databases. Database initialization scripts run only on an empty PostgreSQL volume, so changing credentials in `.env` does not update an existing volume.
+
+Stop containers and preserve local data with `docker compose -f infrastructure/docker/docker-compose.yml down`. Adding `-v` removes the named database and broker volumes and permanently deletes their local data. Keycloak uses development mode and must stay local.
+
 ## Build and test
 
 From the repository root:
