@@ -1,6 +1,6 @@
 # Phase 1 — Core Platform Foundation
 
-**Status:** Phase 1 specification; Keycloak is approved as the local OIDC provider. M1 Compose and M2 schema/Flyway artifacts are present; container runtime acceptance remains pending a working Docker Engine.
+**Status:** Phase 1 specification; Keycloak is approved as the local OIDC provider. M1 Compose and M2 schema/Flyway artifacts are present and verified with Docker-backed integration tests.
 **Baseline inspected:** repository and architecture documents present on 2026-12-31.  
 **Scope:** foundations for five existing backend modules plus the approved minimal sign-in and conversation/chat vertical slice. New domain services and Temporal workflows remain out of scope.
 
@@ -283,7 +283,7 @@ CI runs unit/contract every change and container integration on PRs where Docker
 - Roadmap calls Phase 1 **“Identity and chat foundation”**, while this request calls it **“Core Platform Foundation”** and emphasizes infrastructure. Confirm whether chat persistence/UI remains in phase. This update resolves the scope in favor of the minimal sign-in and conversation/chat vertical slice in Phase 1.
 - Consolidated architecture describes Career, Memory, Governance, Notification, Document Intelligence and Integration capabilities/schemas. Repository has five Phase 0 modules; Phase 0 docs explicitly say not to create empty future services. This spec reserves future ownership only.
 - Existing API docs contain proposed Gmail/document/career/governance/notification/workflow APIs and events. They are not implemented APIs; Phase 1 must not imply otherwise.
-- Identity and Communication POMs now include JDBC, PostgreSQL JDBC, Flyway core/PostgreSQL support and Testcontainers PostgreSQL/JUnit. Other modules still do not include database/auth/broker/metrics instrumentation dependencies; M2 does not add any to them.
+- Identity and Communication POMs now include JDBC, PostgreSQL JDBC, the Spring Boot Flyway starter with PostgreSQL support, and Testcontainers PostgreSQL/JUnit. Other modules still do not include database/auth/broker/metrics instrumentation dependencies; M2 does not add any to them.
 - Current service config still exposes only Actuator health/info. Gateway has no routes/auth. M1 Compose and M2 Identity/Communication schema/migrations exist; no broker topology, frontend app or application APIs are implemented.
 - LLM Gateway has OpenAI/Ollama dependencies but model categories are configured `none`; no provider calls exist. Preserve disabled default until model milestone.
 - README describes React/future infrastructure but says frontend is not implemented. Empty contracts/infrastructure folders are placeholders.
@@ -306,6 +306,6 @@ Keycloak as the local OIDC provider is approved and treated as an architecture d
 
 ## 15. Summary and first implementation task
 
-Sequence: M1 local PostgreSQL/pgvector, RabbitMQ and Keycloak Compose artifacts are prepared; M2 service-owned schemas and Flyway are implemented, with actual container tests pending Docker Engine; next resolve remaining security policies, integrate Identity profiles/roles with Keycloak, configure Gateway and backend JWT validation, deliver the approved sign-in/chat slice, add only necessary versioned events, add health/metrics/traces, and finish with integration, failure and security tests.
+Sequence: M1 local PostgreSQL/pgvector, RabbitMQ and Keycloak Compose artifacts are prepared; M2 service-owned schemas and Flyway are implemented and verified with Docker-backed tests; next resolve remaining security policies, integrate Identity profiles/roles with Keycloak, configure Gateway and backend JWT validation, deliver the approved sign-in/chat slice, add only necessary versioned events, add health/metrics/traces, and finish with integration, failure and security tests.
 
-**Next implementation task (M3):** integrate Identity profile/account lifecycle and role authority with Keycloak subject mapping and the previously documented controlled bootstrap/linking policy. Before M3 authentication integration, resolve first-user bootstrap, role projection/revocation window, account linking, OIDC client/audience/token lifetimes, logout/CSRF and Keycloak operations. M2 container-backed database permission and migration acceptance remains pending Docker Engine availability.
+**Next implementation task (M3):** integrate Identity profile/account lifecycle and role authority with Keycloak subject mapping and the previously documented controlled bootstrap/linking policy. Before M3 authentication integration, resolve first-user bootstrap, role projection/revocation window, account linking, OIDC client/audience/token lifetimes, logout/CSRF and Keycloak operations.
