@@ -1,0 +1,88 @@
+# Personal AI Assistant
+
+A Java 21, Spring Boot multi-module project that establishes the backend foundation for a personal AI assistant. The repository currently provides five independently runnable Spring Boot service shells; product functionality is planned for later phases.
+
+## Technology stack
+
+- Java 21
+- Spring Boot 4.2.1
+- Spring AI 2.1.1 (dependencies are present in the LLM Gateway; no model calls are implemented)
+- Spring Cloud 2026.0.1
+- Maven multi-module build
+- React.js frontend directory (not implemented)
+
+## Repository structure
+
+```text
+personal-ai-assistant/
+├── backend/
+│   ├── api-gateway/
+│   ├── identity-service/
+│   ├── communication-service/
+│   ├── ai-orchestration-service/
+│   └── llm-gateway/
+├── contracts/
+│   ├── asyncapi/
+│   ├── json-schema/
+│   └── openapi/
+├── docs/
+│   ├── architecture/
+│   └── development/
+├── frontend/
+├── infrastructure/docker/
+├── .github/workflows/build.yml
+└── pom.xml
+```
+
+## Backend services
+
+| Service | Port | Responsibility boundary |
+|---|---:|---|
+| API Gateway | 8080 | Reactive gateway application shell; routing is not configured yet. |
+| Identity Service | 8081 | Identity service application shell; authentication is not implemented. |
+| Communication Service | 8082 | Communication service application shell; messaging behavior is not implemented. |
+| AI Orchestration Service | 8083 | Orchestration service application shell; workflows and agents are not implemented. |
+| LLM Gateway | 8084 | LLM integration service shell; provider calls are not implemented. |
+
+Each service exposes Actuator health and info endpoints. Health details are hidden.
+
+## Prerequisites
+
+- JDK 21
+- Git
+
+The Maven Wrapper downloads and runs the configured Maven distribution. A separate Maven installation is not required.
+
+## Build and test
+
+From the repository root:
+
+```powershell
+.\mvnw.cmd clean verify
+```
+
+The same command is run by GitHub Actions on pushes and pull requests.
+
+## Run a service
+
+Run these commands from the repository root:
+
+```powershell
+.\mvnw.cmd -pl backend\api-gateway spring-boot:run
+.\mvnw.cmd -pl backend\identity-service spring-boot:run
+.\mvnw.cmd -pl backend\communication-service spring-boot:run
+.\mvnw.cmd -pl backend\ai-orchestration-service spring-boot:run
+.\mvnw.cmd -pl backend\llm-gateway spring-boot:run
+```
+
+Each service has an isolated context-load test and can be built with Maven using its module selector. The local service ports and health URLs are:
+
+| Service | Port | Health URL |
+|---|---:|---|
+| API Gateway | 8080 | `http://localhost:8080/actuator/health` |
+| Identity Service | 8081 | `http://localhost:8081/actuator/health` |
+| Communication Service | 8082 | `http://localhost:8082/actuator/health` |
+| AI Orchestration Service | 8083 | `http://localhost:8083/actuator/health` |
+| LLM Gateway | 8084 | `http://localhost:8084/actuator/health` |
+
+The info endpoint is available at `/actuator/info` on the same port.
