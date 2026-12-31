@@ -8,6 +8,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
+import java.util.Set;
+import java.time.Duration;
+import javax.sql.DataSource;
+import org.postgresql.Driver;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import com.personalassistant.identity.domain.AccountStatus;
+import com.personalassistant.identity.persistence.IdentityRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -84,12 +92,14 @@ class IdentityServiceApplicationTests {
             assertNotNull(context);
         }
         try (Connection connection = migrationConnection(); Statement statement = connection.createStatement()) {
-            assertEquals(1, scalar(statement, "SELECT count(*) FROM identity.identity_flyway_schema_history WHERE success"));
+            assertEquals(2, scalar(statement, "SELECT count(*) FROM identity.identity_flyway_schema_history WHERE success"));
         } catch (SQLException exception) {
             throw new AssertionError(exception);
         }
         try (Connection connection = runtimeConnection(); Statement statement = connection.createStatement()) {
             assertEquals(3, scalar(statement, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_name IN ('user_profile', 'app_role', 'user_role_assignment')"));
+            assertEquals(2, scalar(statement, "SELECT count(*) FROM identity.app_role WHERE role_code IN ('OWNER', 'ADMIN')"));
+            assertEquals(1, scalar(statement, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_name = 'keycloak_projection_outbox'"));
             assertEquals(0, scalar(statement, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'communication' AND table_name <> 'permission_probe'"));
         } catch (SQLException exception) {
             throw new AssertionError(exception);
@@ -176,8 +186,39 @@ class IdentityServiceApplicationTests {
             assertNotNull(ignoredAgain);
         }
         try (Connection connection = migrationConnection(); Statement statement = connection.createStatement()) {
-            assertEquals(1, scalar(statement, "SELECT count(*) FROM identity.identity_flyway_schema_history WHERE success"));
+            assertEquals(2, scalar(statement, "SELECT count(*) FROM identity.identity_flyway_schema_history WHERE success"));
         }
+    }
+
+    @Test
+    @Order(7)
+    void identityLifecycleRepositoryUsesDurableProjectionAndAuditTables() throws Exception {
+        IdentityRepository repository = new IdentityRepository(JdbcClient.create(runtimeDataSource()));
+        repository.acquireBootstrapLock();
+        UUID subjectId = UUID.randomUUID();
+        var profile = repository.provision("https://issuer.test", subjectId.toString(), "owner@example.test", "Local Owner");
+        assertEquals(AccountStatus.ACTIVE, profile.status());
+
+        assertEquals(1, repository.grantRole(profile.userId(), "OWNER", null));
+        repository.enqueueProjection(profile.userId(), "GRANT_ROLE", "OWNER");
+        repository.audit(profile.userId(), null, "BOOTSTRAP_OPERATOR", "OWNER_BOOTSTRAPPED",
+                "OWNER", "TEST-APPROVAL", null, null);
+
+        assertTrue(repository.hasActiveOwner());
+        assertEquals(Set.of("OWNER"), repository.activeRoles(profile.userId()));
+        assertEquals(profile.userId(), repository.findByIdentity("https://issuer.test", subjectId.toString()).orElseThrow().userId());
+        assertEquals(1, repository.projectionSummary().pendingCount());
+        assertEquals(1, repository.profilesForReconciliation(null, 10).size());
+
+        UUID lockToken = UUID.randomUUID();
+        var work = repository.claimProjectionWork(10, lockToken, Duration.ofMinutes(2));
+        assertEquals(1, work.size());
+        assertEquals("GRANT_ROLE", work.getFirst().operation());
+        repository.completeProjection(work.getFirst().outboxId(), lockToken);
+        assertEquals(0, repository.projectionSummary().pendingCount());
+
+        repository.updateStatus(profile.userId(), AccountStatus.DISABLED);
+        assertEquals(0, repository.activeOwnerCount());
     }
 
     private static ConfigurableApplicationContext startApplication(String... additionalArgs) {
@@ -189,7 +230,8 @@ class IdentityServiceApplicationTests {
                 "--spring.datasource.password=" + IDENTITY_RUNTIME_PASSWORD,
                 "--spring.flyway.url=" + appUrl(),
                 "--spring.flyway.user=identity_migrator",
-                "--spring.flyway.password=" + IDENTITY_MIGRATOR_PASSWORD
+                "--spring.flyway.password=" + IDENTITY_MIGRATOR_PASSWORD,
+                "--spring.security.oauth2.client.registration.keycloak-admin.client-secret=test-only-admin-secret"
         };
         String[] args = java.util.stream.Stream.concat(java.util.Arrays.stream(defaults), java.util.Arrays.stream(additionalArgs)).toArray(String[]::new);
         return new SpringApplicationBuilder(IdentityServiceApplication.class).web(WebApplicationType.NONE).run(args);
@@ -209,6 +251,10 @@ class IdentityServiceApplicationTests {
 
     private static Connection runtimeConnection() throws SQLException {
         return DriverManager.getConnection(appUrl(), "identity_runtime", IDENTITY_RUNTIME_PASSWORD);
+    }
+
+    private static DataSource runtimeDataSource() {
+        return new SimpleDriverDataSource(new Driver(), appUrl(), "identity_runtime", IDENTITY_RUNTIME_PASSWORD);
     }
 
     private static String databaseUrl(String database) {

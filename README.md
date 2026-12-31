@@ -39,7 +39,7 @@ personal-ai-assistant/
 | Service | Port | Responsibility boundary |
 |---|---:|---|
 | API Gateway | 8080 | Reactive gateway application shell; routing is not configured yet. |
-| Identity Service | 8081 | Identity service application shell; authentication is not implemented. |
+| Identity Service | 8081 | Validates Keycloak access tokens and manages application profiles, lifecycle, roles and current authorization state. |
 | Communication Service | 8082 | Communication service application shell; messaging behavior is not implemented. |
 | AI Orchestration Service | 8083 | Orchestration service application shell; workflows and agents are not implemented. |
 | LLM Gateway | 8084 | LLM integration service shell; provider calls are not implemented. |
@@ -64,7 +64,7 @@ docker compose -f infrastructure/docker/docker-compose.yml up -d
 docker compose -f infrastructure/docker/docker-compose.yml ps
 ```
 
-The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5432`, RabbitMQ AMQP at `localhost:5672` and management UI at `localhost:15672`, and Keycloak at `localhost:8180`. Keycloak readiness is `http://localhost:9000/health/ready`; local realm discovery is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`. The first startup creates separate `personal_assistant` and `keycloak` databases. Database initialization scripts run only on an empty PostgreSQL volume, so changing credentials in `.env` does not update an existing volume.
+The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5432`, RabbitMQ AMQP at `localhost:5672` and management UI at `localhost:15672`, and Keycloak at `localhost:8180`. Keycloak readiness is `http://localhost:9000/health/ready`; local realm discovery is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`. The first startup creates separate `personal_assistant` and `keycloak` databases. Database initialization scripts run only on an empty PostgreSQL volume, so changing credentials in `.env` does not update an existing volume. M3 also requires distinct random values for `KEYCLOAK_IDENTITY_ADMIN_CLIENT_SECRET` and `IDENTITY_BOOTSTRAP_TOKEN`; keep both only in ignored `.env` and the Identity host process environment.
 
 Stop containers and preserve local data with `docker compose -f infrastructure/docker/docker-compose.yml down`. Adding `-v` removes the named database and broker volumes and permanently deletes their local data. Keycloak uses development mode and must stay local.
 
@@ -100,6 +100,28 @@ Migration locations are `backend/identity-service/src/main/resources/db/migratio
 ```
 
 The Testcontainers suites use the same pinned PostgreSQL 17/pgvector image as Compose. They check the real bootstrap scripts, migration constraints/indexes, allowed DML, denied DDL/cross-schema/Keycloak access, failed startup, repeated startup and a prior-version upgrade fixture.
+
+## Identity Service (Phase 1 M3)
+
+Identity validates bearer access tokens using the configured Keycloak OIDC issuer discovery/JWKS and requires the `assistant-api` audience. It identifies an application profile using the exact `(issuer, subject)` pair and a separate internal UUID. First login never creates a profile or grants OWNER/ADMIN. The Identity database owns account status and roles; the confidential Keycloak Admin client projects account enabled state and client roles using a durable retry outbox and one-minute reconciliation.
+
+After setting local secrets in `.env`, load environment values into the current PowerShell process using the block above and start the service:
+
+```powershell
+.\mvnw.cmd -pl backend\identity-service spring-boot:run
+```
+
+To bootstrap locally, use the Keycloak Admin Console to create one named user and require a password update. Copy that Keycloak user’s subject/ID and call the one-time bootstrap endpoint from PowerShell without printing the token:
+
+```powershell
+$bootstrapBody = @{ subject = '<Keycloak user subject>' } | ConvertTo-Json
+Invoke-RestMethod -Method Post `
+  -Uri 'http://localhost:8081/api/v1/identity/bootstrap/owner' `
+  -Headers @{ 'X-Identity-Bootstrap-Token' = $env:IDENTITY_BOOTSTRAP_TOKEN } `
+  -ContentType 'application/json' -Body $bootstrapBody
+```
+
+The endpoint verifies the enabled Keycloak account, explicitly grants OWNER, records the bootstrap action, and refuses to run when an active OWNER already exists. Rotate/remove the bootstrap token after use. `GET /api/v1/identity/me` returns the active profile. `GET /api/v1/identity/me/authorization` returns authoritative current status and roles for the token subject; M4 services must cache that response for no more than 30 seconds and fail closed for sensitive operations when it cannot be checked. Profile and account/role administration require an active OWNER. OWNER and ADMIN grants require an approval reference; revocations remain available without one. Account linking and email-based merging are not supported.
 
 ## Build and test
 
