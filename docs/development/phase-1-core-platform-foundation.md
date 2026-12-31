@@ -1,12 +1,12 @@
 # Phase 1 — Core Platform Foundation
 
-**Status:** Proposed implementation specification; Keycloak is approved as the local OIDC provider. No Phase 1 infrastructure or product behavior is implemented by this document.  
+**Status:** Phase 1 specification; Keycloak is approved as the local OIDC provider. M1 Compose and local realm artifacts are present; container runtime acceptance remains pending a working Docker Engine.
 **Baseline inspected:** repository and architecture documents present on 2026-12-31.  
-**Scope:** foundations for five existing backend modules. New domain services and Temporal workflows remain out of scope unless separately approved.
+**Scope:** foundations for five existing backend modules plus the approved minimal sign-in and conversation/chat vertical slice. New domain services and Temporal workflows remain out of scope.
 
 ## 1. Architecture overview
 
-Establish a local service-owned platform using one PostgreSQL server and RabbitMQ. Each service owns its schema, migrations, runtime credentials, and business authorization. REST is the default synchronous interface. RabbitMQ carries asynchronous domain events where asynchronous delivery is needed; it is not a request/response substitute. The API Gateway is the only intended public backend entry point. Temporal is not needed for the Phase 1 vertical slice and should remain in the later workflow phase.
+Establish a local service-owned platform using one PostgreSQL server and RabbitMQ. Each service owns its schema, migrations, runtime credentials, and business authorization. REST is the default synchronous interface. RabbitMQ carries asynchronous domain events where asynchronous delivery is needed; it is not a request/response substitute. The API Gateway is the only intended public backend entry point. The approved first vertical slice is sign-in plus conversation/chat; Temporal is not needed and remains in the later workflow phase.
 
 ```mermaid
 flowchart LR
@@ -183,11 +183,13 @@ Local realm export omits or disables the Google Identity Provider. Local email/p
 
 ## 8. Docker Compose local infrastructure
 
-Create infra-only Compose under `infrastructure/docker/`:
+Create infra-only Compose under `infrastructure/docker/`. The M1 implementation pins `pgvector/pgvector:0.8.7-pg17-bookworm`, `rabbitmq:4.4.0-management`, and `quay.io/keycloak/keycloak:26.7.4`. PostgreSQL publishes loopback port 5432 and initializes `personal_assistant` (owner `assistant_migrator`) and `keycloak` (owner `keycloak`) only when its named data volume is empty. The checked-in init script uses Postgres entrypoint first-initialization semantics; changing `.env` later does not recreate roles/passwords. Resetting with `docker compose down -v` destroys local data.
 
-- PostgreSQL with pgvector-capable image, named data volume, health check, application database/schema roles, and a separate `keycloak` database with a dedicated Keycloak role.
-- RabbitMQ management image, named volume, health check and local definitions. Management UI loopback-only.
-- Keycloak pinned to a specific supported image, local-only development mode and health check, connected to the dedicated `keycloak` database in PostgreSQL. Bind its browser/admin endpoint to `127.0.0.1:8180`; configure the canonical local issuer as `http://localhost:8180/realms/personal-assistant-local` for browser and host-run services. Make Keycloak wait for database health. Never expose admin endpoints beyond loopback or use dev mode outside local development.
+RabbitMQ publishes loopback AMQP 5672 and management UI 15672, with a named data volume and broker ping health check. Keycloak runs `start-dev` only for local use, waits for PostgreSQL health, and publishes browser/admin port 8180 and management health/metrics port 9000 on loopback. Its canonical issuer is `http://localhost:8180/realms/personal-assistant-local`; realm import comes from `infrastructure/docker/keycloak/realm/`. The readiness probe uses Keycloak's management endpoint. Never expose these dev-mode endpoints beyond loopback or use dev mode in deployed environments.
+
+Required credentials are supplied through ignored `.env` copied from `.env.example`; Compose interpolation fails when required values are missing or empty. The example contains variable names and non-secret defaults only. Use unique disposable local passwords. The first app DB owner is a migration-owner placeholder; M2 must introduce per-service schema/migration/runtime credentials before services connect. The realm export has no users, Google provider, bootstrap-admin password, signing key, or client secret. Local startup creates no application user: provision the first local owner through an explicit Keycloak user creation plus Identity profile bootstrap flow defined in M3. Google federation remains disabled and requires no credentials locally.
+
+From the repository root, use `docker compose -f infrastructure/docker/docker-compose.yml up -d`, then `docker compose -f infrastructure/docker/docker-compose.yml ps`. Check Keycloak readiness at `http://localhost:9000/health/ready`, discovery at `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`, and broker health with `docker compose -f infrastructure/docker/docker-compose.yml exec rabbitmq rabbitmq-diagnostics -q ping`. Use `docker compose ... down` to stop while preserving volumes; `down -v` removes data. Run the containers only on a trusted local machine.
 - Optional `observability` profile for OTel Collector, Prometheus, Grafana. Keep base `up` lightweight. A trace store/UI is not selected by existing architecture; see approval decisions.
 - Add exporters only if app/platform metrics need them; do not expose database contents/credentials.
 
@@ -195,7 +197,7 @@ Pin supported image tags (prefer digests for CI/reproducibility, never `latest`)
 
 Commit `.env.example` with variable names and non-secret placeholders. Developers copy to ignored `.env`; Compose fails clearly if required variables are absent. Never commit real credentials. Include placeholders for local Keycloak bootstrap admin credentials and DB credentials; these are disposable dev-only values. Use distinct local service DB users, a Keycloak-only DB role, and RabbitMQ users/vhosts where practical. Production secrets use the already-planned AWS Secrets Manager/IAM/KMS when AWS is in scope, not a new local config server. Run Java services on host via Maven Wrapper for simple debugging.
 
-Keep a realm/client export under `infrastructure/keycloak/` with realm `personal-assistant-local`, public SPA client `personal-assistant-web`, API audience/client scope `assistant-api`, and confidential service client `identity-admin` only if Admin API role projection is used. Allow only exact localhost redirect/logout URIs, require PKCE `S256`, configure short-lived access tokens, refresh rotation and app-role token mapping. Local discovery URL is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`; set `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_WEB_CLIENT_ID`, and `KEYCLOAK_API_AUDIENCE` as non-secret values in local env config. Compose Keycloak bootstrap uses `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD`; its DB connection uses `KC_DB`, `KC_DB_URL`, `KC_DB_USERNAME` and `KC_DB_PASSWORD`. If Identity needs a confidential Admin API client, pass its secret as `KEYCLOAK_IDENTITY_ADMIN_CLIENT_SECRET`. Import configuration only, not bootstrap admin passwords, user passwords, Google credentials, generated signing private keys or production key material. The SPA is a public client and has no client secret. Any confidential Identity Service Admin API client secret comes only from ignored `.env` locally and a secret manager in deployed environments. Pin import/config format to the chosen Keycloak image version and document that realm edits must be exported/reviewed rather than silently diverging.
+Keep a realm/client export under `infrastructure/docker/keycloak/realm/` with realm `personal-assistant-local`, public SPA client `personal-assistant-web`, API audience/client scope `assistant-api`, and confidential service client `identity-admin` only if Admin API role projection is used. Allow only exact localhost redirect/logout URIs, require PKCE `S256`, configure short-lived access tokens, refresh rotation and app-role token mapping. Local discovery URL is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`; set `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_WEB_CLIENT_ID`, and `KEYCLOAK_API_AUDIENCE` as non-secret values in local env config. Compose Keycloak bootstrap uses `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD`; its DB connection uses `KC_DB`, `KC_DB_URL`, `KC_DB_USERNAME` and `KC_DB_PASSWORD`. If Identity needs a confidential Admin API client, pass its secret as `KEYCLOAK_IDENTITY_ADMIN_CLIENT_SECRET`. Import configuration only, not bootstrap admin passwords, user passwords, Google credentials, generated signing private keys or production key material. The SPA is a public client and has no client secret. Any confidential Identity Service Admin API client secret comes only from ignored `.env` locally and a secret manager in deployed environments. Pin import/config format to the chosen Keycloak image version and document that realm edits must be exported/reviewed rather than silently diverging.
 
 ## 9. Observability and health
 
@@ -270,7 +272,7 @@ CI runs unit/contract every change and container integration on PRs where Docker
 
 ### Inconsistencies observed
 
-- Roadmap calls Phase 1 **“Identity and chat foundation”**, while this request calls it **“Core Platform Foundation”** and emphasizes infrastructure. Confirm whether chat persistence/UI remains in phase. This spec treats it as an optional first vertical slice because the existing roadmap includes it.
+- Roadmap calls Phase 1 **“Identity and chat foundation”**, while this request calls it **“Core Platform Foundation”** and emphasizes infrastructure. Confirm whether chat persistence/UI remains in phase. This update resolves the scope in favor of the minimal sign-in and conversation/chat vertical slice in Phase 1.
 - Consolidated architecture describes Career, Memory, Governance, Notification, Document Intelligence and Integration capabilities/schemas. Repository has five Phase 0 modules; Phase 0 docs explicitly say not to create empty future services. This spec reserves future ownership only.
 - Existing API docs contain proposed Gmail/document/career/governance/notification/workflow APIs and events. They are not implemented APIs; Phase 1 must not imply otherwise.
 - POMs include Boot/AI/Cloud BOMs, Actuator/test, Gateway WebFlux, validation for Identity/Communication, OpenAI/Ollama starters for LLM. They do **not** include Flyway, PostgreSQL driver/pgvector, RabbitMQ, Spring Security, Prometheus registry, OTel instrumentation or circuit-breaker starter.
@@ -282,20 +284,20 @@ CI runs unit/contract every change and container integration on PRs where Docker
 
 Keycloak as the local OIDC provider is approved and treated as an architecture decision here. The following security and operating details remain open:
 
-1. **Phase boundary:** platform only, or also the existing roadmap sign-in/conversation/chat slice?
-2. **First-user/bootstrap:** who provisions the local owner; what is the production out-of-band bootstrap/invitation flow; which application role is initial owner; what does account disable propagation guarantee?
-3. **Role projection:** confirm Identity DB as role authority and Keycloak client-role claims as projection; define pending/reconciliation handling and acceptable revocation delay.
-4. **Account linking:** approve recent reauthentication/confirmation and conflict/unlink rules. Automatic merge by email is prohibited in this proposal.
-5. **OIDC client/token policy:** approve client IDs, exact redirect origins, API audience, access-token TTL, refresh rotation/reuse policy, Keycloak SSO idle/max lifetimes and maximum stale-role/account window.
-6. **Logout/CSRF:** confirm RP-initiated logout UX and whether a BFF/cookie session will ever be introduced. If so, require CSRF tokens for cookie-authenticated state changes.
-7. **Google federation:** name Google Cloud project owner, callback URI, minimal scopes and secret rotation owner before the later integration. Local development remains independent of Google.
-8. **Keycloak operations:** choose production hosting/database, TLS/hostname, backup/recovery, admin access, patch cadence and signing-key rotation cadence. Local `start-dev` is not production topology.
-9. **DB isolation:** approve one PostgreSQL server with a separate Keycloak database plus service-owned app schemas/roles for initial deployment; decide when managed DB is required.
-10. **Messaging:** first event, envelope/version, idempotency retention, retry/DLQ limits, replay owner and whether any Phase 1 write needs an outbox.
-11. **Central configuration:** this spec recommends environment-based config and no Spring Cloud Config Server. If a runtime central config service is required, approve its operator, availability, encryption and bootstrap.
-12. **Tracing and operations:** select trace storage/query backend; approve audit/DLQ retention, backup RPO/RTO, and numeric SLO/alert targets.
+1. **First-user/bootstrap:** who provisions the local owner; what is the production out-of-band bootstrap/invitation flow; which application role is initial owner; what does account disable propagation guarantee?
+2. **Role projection:** confirm Identity DB as role authority and Keycloak client-role claims as projection; define pending/reconciliation handling and acceptable revocation delay.
+3. **Account linking:** approve recent reauthentication/confirmation and conflict/unlink rules. Automatic merge by email is prohibited in this proposal.
+4. **OIDC client/token policy:** approve client IDs, exact redirect origins, API audience, access-token TTL, refresh rotation/reuse policy, Keycloak SSO idle/max lifetimes and maximum stale-role/account window.
+5. **Logout/CSRF:** confirm RP-initiated logout UX and whether a BFF/cookie session will ever be introduced. If so, require CSRF tokens for cookie-authenticated state changes.
+6. **Google federation:** name Google Cloud project owner, callback URI, minimal scopes and secret rotation owner before the later integration. Local development remains independent of Google.
+7. **Keycloak operations:** choose production hosting/database, TLS/hostname, backup/recovery, admin access, patch cadence and signing-key rotation cadence. Local `start-dev` is not production topology.
+8. **DB isolation:** approve one PostgreSQL server with a separate Keycloak database plus service-owned app schemas/roles for initial deployment; decide when managed DB is required.
+9. **Messaging:** first event, envelope/version, idempotency retention, retry/DLQ limits, replay owner and whether any Phase 1 write needs an outbox.
+10. **Central configuration:** this spec recommends environment-based config and no Spring Cloud Config Server. If a runtime central config service is required, approve its operator, availability, encryption and bootstrap.
+11. **Tracing and operations:** select trace storage/query backend; approve audit/DLQ retention, backup RPO/RTO, and numeric SLO/alert targets.
+
 ## 15. Summary and first implementation task
 
-Sequence: resolve the remaining Keycloak/session/role/security policies and Phase 1 scope; start PostgreSQL/pgvector, RabbitMQ and Keycloak via safe Compose; establish separate Keycloak and service DB ownership/Flyway; connect Identity profiles and roles to Keycloak subjects; configure Gateway and each backend service to validate Keycloak JWTs; add only necessary versioned events; add health/metrics/traces; finish with container-backed integration, failure and security tests.
+Sequence: M1 local PostgreSQL/pgvector, RabbitMQ and Keycloak Compose artifacts are prepared (runtime smoke checks still need Docker Engine); then resolve remaining security policies, establish service-owned schemas/Flyway, connect Identity profiles and roles to Keycloak subjects, configure Gateway and backend JWT validation, deliver the approved sign-in/chat slice, add only necessary versioned events, add health/metrics/traces, and finish with integration, failure and security tests.
 
-**First implementation task:** record remaining decisions for Phase 1 boundary, first-user bootstrap, role projection/revocation window, account linking, OIDC client/audience/token lifetimes, logout/CSRF, Keycloak operations, DB roles, messaging and trace backend. Then implement infrastructure-only Compose for PostgreSQL + RabbitMQ + Keycloak with separate Keycloak DB, `.env.example`, health checks, named volumes, secret-free realm import and loopback-only ports.
+**Next implementation task (M2):** establish service-owned schemas and Flyway migration/runtime credentials, starting with Identity and Communication persistence needed by the approved chat slice. Before M3 authentication integration, resolve first-user bootstrap, role projection/revocation window, account linking, OIDC client/audience/token lifetimes, logout/CSRF and Keycloak operations. M1 container acceptance remains pending Docker Engine availability.
