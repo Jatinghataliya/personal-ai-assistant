@@ -119,7 +119,10 @@ services:
       - assistant-local
 
   otel-collector:
-    image: otel/opentelemetry-collector:0.167.0
+    image: personal-ai-assistant/otel-collector:0.167.0
+    build:
+      context: ./observability/otel-collector
+      dockerfile: Dockerfile
     restart: unless-stopped
     profiles: ["observability"]
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -129,6 +132,12 @@ services:
       - "127.0.0.1:13133:13133"
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
     networks:
       - assistant-local
 

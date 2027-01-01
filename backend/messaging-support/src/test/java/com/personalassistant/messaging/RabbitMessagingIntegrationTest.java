@@ -12,6 +12,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapSetter;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Declarable;
@@ -21,6 +28,8 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.core.MessageListener;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
@@ -29,6 +38,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.containers.wait.strategy.Wait;
 import tools.jackson.databind.json.JsonMapper;
 
 @Testcontainers(disabledWithoutDocker = true)
@@ -41,7 +51,8 @@ class RabbitMessagingIntegrationTest {
             DockerImageName.parse("rabbitmq:4.4.0-management"))
             .withEnv("RABBITMQ_DEFAULT_USER", USER)
             .withEnv("RABBITMQ_DEFAULT_PASS", PASSWORD)
-            .withExposedPorts(5672);
+            .withExposedPorts(5672)
+            .waitingFor(Wait.forLogMessage(".*Server startup complete.*", 1));
 
     @Test
     void durableTopologyAndPublisherConfirmsAreReproducible() {
@@ -103,6 +114,51 @@ class RabbitMessagingIntegrationTest {
             } finally {
                 listener.stop();
             }
+        } finally {
+            connectionFactory.destroy();
+        }
+    }
+
+    @Test
+    void rabbitMqPreservesW3cTraceContextAcrossBrokerRoundTrip() {
+        CachingConnectionFactory connectionFactory = connectionFactory();
+        try {
+            RabbitMessagingConfiguration configuration = new RabbitMessagingConfiguration();
+            RabbitTemplate template = configuration.rabbitTemplate(connectionFactory);
+            RabbitAdmin admin = configuration.rabbitAdmin(connectionFactory);
+            admin.declareExchange(new TopicExchange(RabbitMessagingConfiguration.EVENT_EXCHANGE, true, false));
+            Queue queue = new Queue("test.messaging.trace.q", true);
+            admin.declareQueue(queue);
+            admin.declareBinding(BindingBuilder.bind(queue)
+                    .to(new TopicExchange(RabbitMessagingConfiguration.EVENT_EXCHANGE, true, false))
+                    .with("test.trace"));
+
+            String expectedTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+            Span parentSpan = Span.wrap(SpanContext.create(expectedTraceId,
+                    "00f067aa0ba902b7", TraceFlags.getSampled(), TraceState.getDefault()));
+            try {
+                assertTrue(parentSpan.getSpanContext().isValid(), parentSpan.getSpanContext().toString());
+                Message message = new Message("trace-probe".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        new MessageProperties());
+                TextMapSetter<Message> setter = (carrier, key, value) ->
+                        carrier.getMessageProperties().setHeader(key, value);
+                W3CTraceContextPropagator.getInstance()
+                        .inject(Context.root().with(parentSpan), message, setter);
+                assertTrue(message.getMessageProperties().getHeaders().containsKey("traceparent"),
+                        message.getMessageProperties().getHeaders().toString());
+                template.send(RabbitMessagingConfiguration.EVENT_EXCHANGE, "test.trace", message);
+            } finally {
+                parentSpan.end();
+            }
+
+            var received = template.receive(queue.getName(), 2_000);
+            assertNotNull(received);
+            Object traceparentHeader = received.getMessageProperties().getHeaders().get("traceparent");
+            String traceparent = traceparentHeader instanceof byte[] bytes
+                    ? new String(bytes, java.nio.charset.StandardCharsets.UTF_8) : (String) traceparentHeader;
+            assertNotNull(traceparent);
+            assertTrue(traceparent.matches("00-[0-9a-f]{32}-[0-9a-f]{16}-01"));
+            assertEquals(expectedTraceId, traceparent.substring(3, 35));
         } finally {
             connectionFactory.destroy();
         }
