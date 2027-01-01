@@ -6,6 +6,7 @@ import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
@@ -34,16 +35,23 @@ public class RabbitMessagingConfiguration {
     }
 
     @Bean
-    RabbitAdmin rabbitAdmin(ConnectionFactory connectionFactory) {
+    RabbitAdmin rabbitAdmin(CachingConnectionFactory connectionFactory) {
+        configurePublisherReliability(connectionFactory);
         return new RabbitAdmin(connectionFactory);
     }
 
     @Bean
-    RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory) {
+    RabbitTemplate rabbitTemplate(CachingConnectionFactory connectionFactory) {
+        configurePublisherReliability(connectionFactory);
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMandatory(true);
         template.setReturnsCallback(returned -> { });
         return template;
+    }
+
+    private static void configurePublisherReliability(CachingConnectionFactory connectionFactory) {
+        connectionFactory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
+        connectionFactory.setPublisherReturns(true);
     }
 
     @Bean

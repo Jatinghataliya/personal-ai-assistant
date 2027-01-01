@@ -3,6 +3,8 @@ package com.personalassistant.messaging;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -45,8 +47,9 @@ class RabbitMessagingIntegrationTest {
     void durableTopologyAndPublisherConfirmsAreReproducible() {
         CachingConnectionFactory connectionFactory = connectionFactory();
         try {
-            RabbitAdmin admin = new RabbitAdmin(connectionFactory);
             RabbitMessagingConfiguration configuration = new RabbitMessagingConfiguration();
+            RabbitAdmin admin = configuration.rabbitAdmin(connectionFactory);
+            RabbitTemplate template = configuration.rabbitTemplate(connectionFactory);
             var topology = configuration.assistantMessagingTopology();
             for (Declarable declaration : topology.getDeclarables()) {
                 if (declaration instanceof Exchange exchange) admin.declareExchange(exchange);
@@ -60,9 +63,9 @@ class RabbitMessagingIntegrationTest {
             admin.declareQueue(queue);
             admin.declareBinding(BindingBuilder.bind(queue).to(exchange).with("test.#"));
 
-            RabbitTemplate template = new RabbitTemplate(connectionFactory);
-            template.setMandatory(true);
-            template.setReturnsCallback(returned -> { });
+            assertTrue(connectionFactory.isPublisherConfirms());
+            assertFalse(connectionFactory.isSimplePublisherConfirms());
+            assertTrue(connectionFactory.isPublisherReturns());
             RabbitEventPublisher publisher = new RabbitEventPublisher(template, JsonMapper.builder().build(),
                     RabbitMessagingConfiguration.EVENT_EXCHANGE, Duration.ofSeconds(5));
             EventEnvelope event = new EventEnvelope(UUID.randomUUID(), "test.event", "1.0", Instant.now(),
@@ -109,8 +112,6 @@ class RabbitMessagingIntegrationTest {
         CachingConnectionFactory factory = new CachingConnectionFactory(RABBIT.getHost(), RABBIT.getMappedPort(5672));
         factory.setUsername(USER);
         factory.setPassword(PASSWORD);
-        factory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
-        factory.setPublisherReturns(true);
         return factory;
     }
 }
