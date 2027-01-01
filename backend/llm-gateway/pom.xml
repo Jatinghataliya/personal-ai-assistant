@@ -46,8 +46,13 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.personalassistant</groupId>
+            <artifactId>telemetry-support</artifactId>
+            <version>${project.version}</version>
         </dependency>
 
         <dependency>

@@ -118,6 +118,20 @@ services:
     networks:
       - assistant-local
 
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0
+    restart: unless-stopped
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    volumes:
+      - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - assistant-local
+
   grafana:
     image: grafana/grafana:13.1.13-ubuntu
     restart: unless-stopped

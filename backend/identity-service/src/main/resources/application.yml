@@ -50,6 +50,10 @@ identity:
     privileged-role-stale-maximum: PT1M
 
 management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
   metrics:
     tags:
       application: ${spring.application.name}
@@ -69,10 +73,19 @@ management:
         readiness:
           include: readinessState,db
   tracing:
+    export:
+      otlp:
+        enabled: ${TRACING_EXPORT_ENABLED:false}
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
     propagation:
       type: w3c
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
 logging:
-  pattern:
-    correlation: "[${spring.application.name},trace=%X{traceId:-},span=%X{spanId:-}] "
+  structured:
+    format:
+      console: ecs

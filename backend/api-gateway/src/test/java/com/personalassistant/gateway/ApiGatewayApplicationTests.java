@@ -26,6 +26,7 @@ import reactor.core.publisher.Mono;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
+    private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static final AtomicReference<com.sun.net.httpserver.Headers> LAST_DOWNSTREAM_HEADERS = new AtomicReference<>();
     private static final HttpServer DOWNSTREAM = downstreamServer();
 
@@ -58,6 +59,19 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void livenessAndReadinessArePublicAndPrometheusRequiresAuthentication() {
+        client().get().uri("/actuator/health/liveness").exchange()
+                .expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("UP");
+        client().get().uri("/actuator/health/readiness").exchange()
+                .expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("UP");
+        client().get().uri("/actuator/prometheus").exchange().expectStatus().isUnauthorized();
+        client().get().uri("/actuator/prometheus")
+                .header("Authorization", "Bearer valid-test-token")
+                .exchange().expectStatus().isOk()
+                .expectBody(String.class).value(body -> assertTrue(body.contains("# HELP")));
+    }
+
+    @Test
     void bootstrapPostPassesEdgeAuthenticationWhileOtherMethodsRemainProtected() {
         client().post().uri("/api/v1/identity/bootstrap/owner").exchange()
                 .expectStatus().value(status -> assertNotEquals(401, status));
@@ -69,6 +83,7 @@ class ApiGatewayApplicationTests {
     void communicationRouteStripsIdentityHeadersAndPropagatesGeneratedCorrelationId() {
         client().get().uri("/api/v1/conversations/test")
                 .header("Authorization", "Bearer valid-test-token")
+                .header("traceparent", TRACEPARENT)
                 .header("X-User-Id", "spoofed-user")
                 .header("X-User-Roles", "OWNER")
                 .header("X-Authenticated-User", "spoofed-authenticated-user")
@@ -84,6 +99,7 @@ class ApiGatewayApplicationTests {
         assertNull(received.getFirst("X-User-Roles"));
         assertNull(received.getFirst("X-Authenticated-User"));
         assertTrue(received.getFirst("X-Request-Id").matches("[0-9a-f-]{36}"));
+        assertTrue(received.getFirst("traceparent").matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01"));
     }
 
     @Test

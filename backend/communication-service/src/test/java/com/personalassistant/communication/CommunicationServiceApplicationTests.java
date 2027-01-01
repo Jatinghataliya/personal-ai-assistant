@@ -81,6 +81,11 @@ class CommunicationServiceApplicationTests {
     void cleanStartupMigratesOnlyTheCommunicationSchema() {
         try (ConfigurableApplicationContext context = startApplication()) {
             assertNotNull(context);
+            assertEquals("readinessState,db,rabbit", context.getEnvironment()
+                    .getProperty("management.endpoint.health.group.readiness.include"));
+            assertTrue(context.getEnvironment().getProperty("management.endpoints.web.exposure.include")
+                    .contains("prometheus"));
+            assertEquals("ecs", context.getEnvironment().getProperty("logging.structured.format.console"));
         }
         try (Connection connection = migrationConnection(); Statement statement = connection.createStatement()) {
             assertEquals(1, scalar(statement, "SELECT count(*) FROM communication.communication_flyway_schema_history WHERE success"));
