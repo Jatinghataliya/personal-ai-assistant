@@ -127,6 +127,16 @@ The endpoint verifies the enabled Keycloak account, explicitly grants OWNER, rec
 
 The Gateway routes `/api/v1/identity/**`, `/api/v1/conversations/**`, `/api/v1/messages/**`, `/api/v1/ai/**` and `/api/v1/llm/**` to the local services. It and every backend independently validate Keycloak JWT signature, issuer, time/expiry and `assistant-api` audience. Direct backend calls therefore also require a bearer token. Health endpoints and only `POST /api/v1/identity/bootstrap/owner` are exempt from edge bearer authentication; Identity still requires its separate bootstrap token. The Gateway strips caller-provided identity headers. It accepts the configured `WEB_ALLOWED_ORIGIN` (default `http://localhost:5173`) without cookie credentials and applies a 2-second connection timeout and 5-second response timeout. It does not retry writes. When business APIs are added, each service must enforce authorization and ownership using Identity's authoritative status and role endpoint with the documented 30-second account / 1-minute privileged-role / 5-minute ordinary-role cache limits.
 
+## RabbitMQ messaging foundation (Phase 1 M5)
+
+`backend/messaging-support` contains the reusable AMQP 0.9 publisher, event envelope, durable shared exchanges and dead-letter queue, bounded listener retry configuration, and an idempotency-dispatch SPI. The event JSON Schema lives at `contracts/events/event-envelope.schema.json`. No application module publishes or consumes a business event yet; outbox/inbox storage is deferred until a real database-backed flow needs it. The first proposed later flow is `ConversationCreated` from Communication Service to AI Orchestration after the conversation APIs define the effect. Identity account status remains authoritative and does not depend on event delivery.
+
+Run the messaging contract and RabbitMQ integration tests with Docker:
+
+```powershell
+.\mvnw.cmd -pl backend\messaging-support test
+```
+
 ## Build and test
 
 From the repository root:

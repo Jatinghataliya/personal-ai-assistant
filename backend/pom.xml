@@ -19,6 +19,7 @@
     <name>Personal AI Assistant Backend</name>
 
     <modules>
+        <module>messaging-support</module>
         <module>api-gateway</module>
         <module>identity-service</module>
         <module>communication-service</module>
