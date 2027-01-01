@@ -195,6 +195,26 @@ class CommunicationServiceApplicationTests {
 
     @Test
     @Order(6)
+    void unavailableDatabaseFailsCommunicationStartup() {
+        String unavailable = "jdbc:postgresql://127.0.0.1:1/unavailable?currentSchema=communication&connectTimeout=1";
+        String[] args = {
+                "--spring.main.banner-mode=off",
+                "--spring.main.web-application-type=none",
+                "--spring.datasource.url=" + unavailable,
+                "--spring.datasource.username=communication_runtime",
+                "--spring.datasource.password=" + COMMUNICATION_RUNTIME_PASSWORD,
+                "--spring.datasource.hikari.connection-timeout=1000",
+                "--spring.flyway.url=" + unavailable,
+                "--spring.flyway.user=communication_migrator",
+                "--spring.flyway.password=" + COMMUNICATION_MIGRATOR_PASSWORD,
+                "--spring.flyway.connect-retries=0"
+        };
+        assertThrows(RuntimeException.class, () -> new SpringApplicationBuilder(CommunicationServiceApplication.class)
+                .web(WebApplicationType.NONE).run(args));
+    }
+
+    @Test
+    @Order(7)
     void flywayUpgradesAnExistingPriorVersion() throws Exception {
         try (Connection connection = adminConnection(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA communication_upgrade_test AUTHORIZATION communication_migrator");
@@ -214,7 +234,7 @@ class CommunicationServiceApplicationTests {
     }
 
     @Test
-    @Order(7)
+    @Order(8)
     void repeatStartupValidatesButDoesNotReapplySuccessfulMigration() throws SQLException {
         try (ConfigurableApplicationContext first = startApplication(); ConfigurableApplicationContext second = startApplication()) {
             assertNotNull(first);

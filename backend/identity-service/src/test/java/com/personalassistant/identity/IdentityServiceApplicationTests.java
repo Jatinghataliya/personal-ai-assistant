@@ -165,6 +165,27 @@ class IdentityServiceApplicationTests {
 
     @Test
     @Order(5)
+    void unavailableDatabaseFailsIdentityStartup() {
+        String unavailable = "jdbc:postgresql://127.0.0.1:1/unavailable?currentSchema=identity&connectTimeout=1";
+        String[] args = {
+                "--spring.main.banner-mode=off",
+                "--spring.main.web-application-type=none",
+                "--spring.datasource.url=" + unavailable,
+                "--spring.datasource.username=identity_runtime",
+                "--spring.datasource.password=" + IDENTITY_RUNTIME_PASSWORD,
+                "--spring.datasource.hikari.connection-timeout=1000",
+                "--spring.flyway.url=" + unavailable,
+                "--spring.flyway.user=identity_migrator",
+                "--spring.flyway.password=" + IDENTITY_MIGRATOR_PASSWORD,
+                "--spring.flyway.connect-retries=0",
+                "--spring.security.oauth2.client.registration.keycloak-admin.client-secret=test-only-admin-secret"
+        };
+        assertThrows(RuntimeException.class, () -> new SpringApplicationBuilder(IdentityServiceApplication.class)
+                .web(WebApplicationType.NONE).run(args));
+    }
+
+    @Test
+    @Order(6)
     void flywayUpgradesAnExistingPriorVersion() throws Exception {
         try (Connection connection = adminConnection(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA identity_upgrade_test AUTHORIZATION identity_migrator");
@@ -184,7 +205,7 @@ class IdentityServiceApplicationTests {
     }
 
     @Test
-    @Order(6)
+    @Order(7)
     void repeatStartupValidatesButDoesNotReapplySuccessfulMigration() throws SQLException {
         try (ConfigurableApplicationContext ignored = startApplication(); ConfigurableApplicationContext ignoredAgain = startApplication()) {
             assertNotNull(ignored);
@@ -196,7 +217,7 @@ class IdentityServiceApplicationTests {
     }
 
     @Test
-    @Order(7)
+    @Order(8)
     void identityLifecycleRepositoryUsesDurableProjectionAndAuditTables() throws Exception {
         IdentityRepository repository = new IdentityRepository(JdbcClient.create(runtimeDataSource()));
         repository.acquireBootstrapLock();

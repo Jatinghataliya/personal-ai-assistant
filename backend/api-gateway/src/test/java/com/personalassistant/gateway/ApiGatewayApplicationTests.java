@@ -6,6 +6,7 @@ import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterAll;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -28,6 +29,7 @@ import reactor.core.publisher.Mono;
 class ApiGatewayApplicationTests {
     private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static final AtomicReference<com.sun.net.httpserver.Headers> LAST_DOWNSTREAM_HEADERS = new AtomicReference<>();
+    private static final AtomicInteger SLOW_WRITE_REQUESTS = new AtomicInteger();
     private static final HttpServer DOWNSTREAM = downstreamServer();
 
     @LocalServerPort
@@ -36,6 +38,7 @@ class ApiGatewayApplicationTests {
     @DynamicPropertySource
     static void downstreamUrl(DynamicPropertyRegistry registry) {
         registry.add("COMMUNICATION_SERVICE_URL", () -> "http://localhost:" + DOWNSTREAM.getAddress().getPort());
+        registry.add("spring.cloud.gateway.server.webflux.httpclient.response-timeout", () -> "500ms");
     }
 
     @AfterAll
@@ -56,6 +59,16 @@ class ApiGatewayApplicationTests {
                     assertNotEquals("attacker-value", value);
                     assertTrue(value.matches("[0-9a-f-]{36}"));
                 });
+    }
+
+    @Test
+    void malformedBearerAndCookieOnlyRequestsAreRejected() {
+        client().get().uri("/api/v1/identity/me")
+                .header("Authorization", "Bearer not-a-jwt")
+                .exchange().expectStatus().isUnauthorized();
+        client().get().uri("/api/v1/identity/me")
+                .header("Cookie", "SESSION=attacker-controlled")
+                .exchange().expectStatus().isUnauthorized();
     }
 
     @Test
@@ -119,6 +132,15 @@ class ApiGatewayApplicationTests {
                 .expectHeader().doesNotExist("Access-Control-Allow-Origin");
     }
 
+    @Test
+    void downstreamTimeoutReturnsGatewayTimeoutAndDoesNotRetryWrite() {
+        int before = SLOW_WRITE_REQUESTS.get();
+        client().post().uri("/api/v1/conversations/slow")
+                .header("Authorization", "Bearer valid-test-token")
+                .exchange().expectStatus().isEqualTo(504);
+        assertTrue(SLOW_WRITE_REQUESTS.get() - before == 1);
+    }
+
     private WebTestClient client() {
         return WebTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
     }
@@ -128,10 +150,22 @@ class ApiGatewayApplicationTests {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/", exchange -> {
                 LAST_DOWNSTREAM_HEADERS.set(exchange.getRequestHeaders());
+                if ("/api/v1/conversations/slow".equals(exchange.getRequestURI().getPath())) {
+                    SLOW_WRITE_REQUESTS.incrementAndGet();
+                    try {
+                        Thread.sleep(1_500);
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 byte[] body = "downstream-ok".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(200, body.length);
-                try (var output = exchange.getResponseBody()) {
-                    output.write(body);
+                try {
+                    exchange.sendResponseHeaders(200, body.length);
+                    try (var output = exchange.getResponseBody()) {
+                        output.write(body);
+                    }
+                } catch (IOException ignored) {
+                    // Gateway timeout closes its downstream connection after its configured deadline.
                 }
             });
             server.start();

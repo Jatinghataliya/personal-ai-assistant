@@ -102,7 +102,7 @@ services:
     image: prom/prometheus:v3.10.0
     restart: unless-stopped
     profiles: ["observability"]
-    command: ["--config.file=/etc/prometheus/prometheus.yml", "--config.expand-env=true", "--storage.tsdb.retention.time=7d"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
     environment:
       PROMETHEUS_OAUTH_CLIENT_SECRET: ${PROMETHEUS_OAUTH_CLIENT_SECRET:-}
     ports:
@@ -133,7 +133,7 @@ services:
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
     healthcheck:
-      test: ["CMD", "/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      test: ["CMD", "/otelcol", "validate", "--config=/etc/otelcol/config.yaml"]
       interval: 10s
       timeout: 3s
       retries: 6

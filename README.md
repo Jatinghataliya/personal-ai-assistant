@@ -184,3 +184,25 @@ docker compose --env-file .env -f infrastructure/docker/docker-compose.yml --pro
 Grafana is at `http://localhost:3000`, Prometheus at `http://localhost:9090`, and the Collector accepts OTLP/HTTP on `http://localhost:4318`; all bind to loopback. The Collector has a Compose health check against its health extension. Services still run from Maven as shown above. Liveness and readiness are available at `/actuator/health/liveness` and `/actuator/health/readiness` on each service. Readiness includes the database for Identity and Communication and RabbitMQ for Communication and AI Orchestration; liveness stays independent of those dependencies.
 
 Micrometer tracing uses W3C trace-context propagation. OTLP span export is disabled by default (`TRACING_EXPORT_ENABLED=false`); set it to `true` in ignored `.env` after starting the optional profile to send spans to `http://localhost:4318/v1/traces`. The Collector currently uses its `nop` exporter: it receives spans and discards them. No trace storage or UI is configured, so complete traces cannot be queried yet; selecting a trace backend remains an explicit architecture decision. Service console logs use Spring Boot ECS JSON and a shared redactor for common credential forms, JWTs and email addresses. Never log request bodies, prompts, personal content or raw SQL parameters; redaction is defense in depth, not permission to log them.
+
+## Integration hardening (Phase 1 M7)
+
+Run the complete Maven reactor, including PostgreSQL and RabbitMQ Testcontainers suites, with Java 21 and Docker available:
+
+```powershell
+.\mvnw.cmd clean verify
+```
+
+The event envelope is validated against `contracts/events/event-envelope.schema.json`, including required-field/type failures and forward-compatible unknown optional fields. Publisher tests cover negative confirmation, confirmation timeout and broker connection failure. Identity JWT tests cover malformed/expired/wrong issuer/wrong audience/invalid signature and a new JWKS key ID; Gateway tests cover bearer-only access, header sanitization, CORS, correlation/trace propagation and downstream timeout/no write retry. No real Google/OpenAI/Ollama credentials are used.
+
+To start and smoke-check local infrastructure after setting disposable values in ignored `.env`:
+
+```powershell
+.\infrastructure\docker\smoke-test.ps1
+# Once all five host-run service processes are up:
+.\infrastructure\docker\smoke-test.ps1 -CheckServices
+# Optional Prometheus, Grafana and Collector checks:
+.\infrastructure\docker\smoke-test.ps1 -Observability
+```
+
+The script checks Compose validity and loopback port bindings, PostgreSQL database separation/health, RabbitMQ health/management, and Keycloak discovery/JWKS. Service health and the optional telemetry profile are opt-in checks. Service migrations are exercised by Maven Testcontainers suites, not by a database-volume reset. Operational procedures and limits are in [backup and restore](docs/operations/backup-and-restore.md), [RabbitMQ dead-letter and replay](docs/operations/rabbitmq-dead-letter-and-replay.md), [Keycloak key rotation](docs/operations/keycloak-key-rotation-and-recovery.md), and [troubleshooting](docs/operations/troubleshooting.md). A full disaster-recovery restore drill and business-message replay are not yet exercised: the repository has no business consumer or message effect to recover.

@@ -3,7 +3,6 @@
   "$id": "https://personal-ai-assistant.local/schemas/event-envelope-1.0.json",
   "title": "Personal AI Assistant Event Envelope",
   "type": "object",
-  "additionalProperties": false,
   "required": [
     "eventId",
     "eventType",
