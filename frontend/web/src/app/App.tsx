@@ -50,8 +50,7 @@ function ProtectedIdentity({
             return;
         }
         let active = true;
-        void accessToken(location.pathname)
-            .then(loadIdentity)
+        void loadIdentity(() => accessToken(location.pathname))
             .then((next) => {
                 if (active) setResult({ key: identityKey, identity: next });
             })

@@ -120,6 +120,33 @@ describe("OIDC session coordination", () => {
         expect(manager.signinRedirect).not.toHaveBeenCalled();
     });
 
+    it("does not use an expired access token when no refresh token is available", async () => {
+        const { manager, setUser } = makeManager();
+        setUser(
+            new User({
+                access_token: "expired-access-token",
+                token_type: "Bearer",
+                expires_at: Math.floor(Date.now() / 1_000) - 5,
+                profile: {
+                    sub: "keycloak-subject",
+                    iss: "http://localhost:8180/realms/personal-assistant-local",
+                    aud: "personal-assistant-web",
+                    exp: Math.floor(Date.now() / 1_000) - 5,
+                    iat: Math.floor(Date.now() / 1_000) - 305,
+                },
+            }),
+        );
+        const session = new OidcSession(manager, vi.fn());
+
+        await expect(session.accessToken("/settings")).rejects.toThrow(
+            "A new Keycloak sign-in is required.",
+        );
+        expect(manager.signinSilent).not.toHaveBeenCalled();
+        expect(manager.signinRedirect).toHaveBeenCalledWith({
+            state: { returnTo: "/settings" },
+        });
+    });
+
     it("clears memory and starts a fresh Keycloak authorization when refresh fails", async () => {
         const onUserChanged = vi.fn();
         const { manager, setUser } = makeManager({

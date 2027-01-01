@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterAll;
 import org.springframework.boot.test.context.TestConfiguration;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import org.springframework.context.annotation.Bean;
@@ -108,6 +109,7 @@ class ApiGatewayApplicationTests {
                     assertTrue(value.matches("[0-9a-f-]{36}"));
                 });
         com.sun.net.httpserver.Headers received = LAST_DOWNSTREAM_HEADERS.get();
+        assertEquals("Bearer valid-test-token", received.getFirst("Authorization"));
         assertNull(received.getFirst("X-User-Id"));
         assertNull(received.getFirst("X-User-Roles"));
         assertNull(received.getFirst("X-Authenticated-User"));

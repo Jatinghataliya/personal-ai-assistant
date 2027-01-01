@@ -3,6 +3,7 @@ import {
     getCurrentAuthorization,
     getCurrentProfile,
 } from "../services/identityApi";
+import type { AccessTokenProvider } from "../services/identityApi";
 import type { IdentityAuthorization, IdentityState } from "./types";
 
 function deniedState(error: ApiError): IdentityState {
@@ -15,10 +16,12 @@ function deniedState(error: ApiError): IdentityState {
     return { kind: "access-denied", message: error.message };
 }
 
-export async function loadIdentity(token: string): Promise<IdentityState> {
+export async function loadIdentity(
+    getAccessToken: AccessTokenProvider,
+): Promise<IdentityState> {
     let authorization: IdentityAuthorization;
     try {
-        authorization = await getCurrentAuthorization(token);
+        authorization = await getCurrentAuthorization(getAccessToken);
     } catch (cause) {
         if (cause instanceof ApiError && cause.status === 403) {
             return deniedState(cause);
@@ -44,7 +47,7 @@ export async function loadIdentity(token: string): Promise<IdentityState> {
     }
 
     try {
-        const profile = await getCurrentProfile(token);
+        const profile = await getCurrentProfile(getAccessToken);
         return { kind: "active", profile, authorization };
     } catch (cause) {
         if (cause instanceof ApiError && cause.status === 403) {

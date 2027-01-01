@@ -18,6 +18,7 @@ vi.mock("../services/identityApi", async (importOriginal) => {
 
 const authorization = vi.mocked(getCurrentAuthorization);
 const profile = vi.mocked(getCurrentProfile);
+const getAccessToken = async () => "access-token-sentinel";
 
 describe("explicit application identity states", () => {
     beforeEach(() => {
@@ -31,7 +32,7 @@ describe("explicit application identity states", () => {
             roles: [],
             updatedAt: null,
         });
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "unprovisioned",
         });
         expect(profile).not.toHaveBeenCalled();
@@ -53,7 +54,7 @@ describe("explicit application identity states", () => {
             updatedAt: "2027-01-01T00:00:00Z",
         });
 
-        const state = await loadIdentity("token");
+        const state = await loadIdentity(getAccessToken);
         expect(state.kind).toBe("active");
         if (state.kind === "active") {
             expect(state.profile.displayName).toBe("Owner");
@@ -68,7 +69,7 @@ describe("explicit application identity states", () => {
             roles: [],
             updatedAt: null,
         });
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "disabled",
             status: "DISABLED",
         });
@@ -86,14 +87,14 @@ describe("explicit application identity states", () => {
             new ApiError("other forbidden request", 403, "OWNER_ROLE_REQUIRED"),
         );
 
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "unprovisioned",
         });
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "disabled",
             status: "DISABLED",
         });
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "access-denied",
             message: "other forbidden request",
         });
@@ -103,7 +104,7 @@ describe("explicit application identity states", () => {
         authorization.mockRejectedValue(
             new ApiError("invalid token", 401, "invalid_token"),
         );
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "access-denied",
             message:
                 "The API rejected the access token. Sign in again to continue.",
@@ -115,7 +116,7 @@ describe("explicit application identity states", () => {
         authorization.mockRejectedValue(
             new ApiError("offline", 0, "NETWORK_ERROR"),
         );
-        await expect(loadIdentity("token")).resolves.toEqual({
+        await expect(loadIdentity(getAccessToken)).resolves.toEqual({
             kind: "unavailable",
             message: "Your identity details are temporarily unavailable.",
         });

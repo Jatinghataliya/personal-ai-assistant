@@ -1,5 +1,7 @@
 import type { IdentityAuthorization, IdentityProfile } from "../identity/types";
 
+export type AccessTokenProvider = () => Promise<string>;
+
 function apiBaseUrl(): string {
     const value = import.meta.env.VITE_API_BASE_URL;
     if (!value)
@@ -20,9 +22,27 @@ export class ApiError extends Error {
 
 async function get<T>(
     path: string,
-    token: string,
+    getAccessToken: AccessTokenProvider,
     timeoutMs = 8_000,
 ): Promise<T> {
+    let token: string;
+    try {
+        token = await getAccessToken();
+    } catch {
+        throw new ApiError(
+            "A valid sign-in is required before requesting identity data.",
+            401,
+            "AUTHENTICATION_REQUIRED",
+        );
+    }
+    if (!token.trim()) {
+        throw new ApiError(
+            "A valid sign-in is required before requesting identity data.",
+            401,
+            "AUTHENTICATION_REQUIRED",
+        );
+    }
+
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -69,11 +89,13 @@ async function get<T>(
 }
 
 export function getCurrentAuthorization(
-    token: string,
+    getAccessToken: AccessTokenProvider,
 ): Promise<IdentityAuthorization> {
-    return get("/api/v1/identity/me/authorization", token);
+    return get("/api/v1/identity/me/authorization", getAccessToken);
 }
 
-export function getCurrentProfile(token: string): Promise<IdentityProfile> {
-    return get("/api/v1/identity/me", token);
+export function getCurrentProfile(
+    getAccessToken: AccessTokenProvider,
+): Promise<IdentityProfile> {
+    return get("/api/v1/identity/me", getAccessToken);
 }

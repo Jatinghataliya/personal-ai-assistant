@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { User } from "oidc-client-ts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { OidcManagerPort } from "../auth/OidcSession";
 
@@ -48,6 +48,8 @@ function apiResponse(body: unknown) {
 }
 
 describe("application authentication entry points", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
     beforeEach(() => {
         window.history.replaceState({}, "", "/");
         vi.stubEnv("VITE_API_BASE_URL", "http://localhost:8080");
@@ -55,6 +57,8 @@ describe("application authentication entry points", () => {
 
     it("automatically starts a top-level Keycloak redirect for an unauthenticated visitor", async () => {
         const manager = fakeManager(null);
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
         render(<App manager={manager} />);
 
         expect(
@@ -65,6 +69,7 @@ describe("application authentication entry points", () => {
                 state: { returnTo: "/" },
             }),
         );
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("handles the registered OIDC callback, restores the requested route and loads Identity-owned role data", async () => {
@@ -109,6 +114,14 @@ describe("application authentication entry points", () => {
         expect(localStorage.length).toBe(0);
         expect(sessionStorage.length).toBe(0);
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        const authorizationHeaders = fetchMock.mock.calls.map((call) => {
+            const [, init] = call as unknown as [string, RequestInit];
+            return new Headers(init.headers).get("Authorization");
+        });
+        expect(authorizationHeaders).toEqual([
+            "Bearer in-memory-access-sentinel",
+            "Bearer in-memory-access-sentinel",
+        ]);
     });
 
     it("shows an OIDC callback error without accepting application identity data", async () => {

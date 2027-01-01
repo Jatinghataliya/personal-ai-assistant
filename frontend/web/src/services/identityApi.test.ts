@@ -30,7 +30,8 @@ describe("Identity API client", () => {
         );
         vi.stubGlobal("fetch", fetchMock);
 
-        const profile = await getCurrentProfile("access-token-sentinel");
+        const getAccessToken = vi.fn(async () => "access-token-sentinel");
+        const profile = await getCurrentProfile(getAccessToken);
         const [url, init] = fetchMock.mock.calls[0] as unknown as [
             string,
             RequestInit,
@@ -40,7 +41,38 @@ describe("Identity API client", () => {
             "Bearer access-token-sentinel",
         );
         expect(init.credentials).toBe("omit");
+        expect(getAccessToken).toHaveBeenCalledOnce();
         expect(profile.displayName).toBe("Workspace Owner");
+    });
+
+    it("does not issue an identity request when the in-memory session cannot provide a token", async () => {
+        vi.stubEnv("VITE_API_BASE_URL", "http://localhost:8080");
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(
+            getCurrentAuthorization(async () => {
+                throw new Error("session requires reauthentication");
+            }),
+        ).rejects.toMatchObject({
+            status: 401,
+            code: "AUTHENTICATION_REQUIRED",
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects an empty access token before constructing a bearer request", async () => {
+        vi.stubEnv("VITE_API_BASE_URL", "http://localhost:8080");
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(
+            getCurrentAuthorization(async () => "  "),
+        ).rejects.toMatchObject({
+            status: 401,
+            code: "AUTHENTICATION_REQUIRED",
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("preserves the Identity Service problem code instead of treating every 403 alike", async () => {
@@ -57,7 +89,7 @@ describe("Identity API client", () => {
         );
 
         await expect(
-            getCurrentAuthorization("access-token-sentinel"),
+            getCurrentAuthorization(async () => "access-token-sentinel"),
         ).rejects.toMatchObject({
             status: 403,
             code: "IDENTITY_NOT_PROVISIONED",
