@@ -44,4 +44,10 @@ Stop Identity, Communication, and Keycloak before restoring their databases. Res
 
 After restore, verify database names and role/schema grants, start Keycloak and confirm readiness plus OIDC discovery/JWKS, start Identity and Communication, then check `/actuator/health/readiness` and run `mvnw.cmd -pl backend/identity-service,backend/communication-service -am verify`. Review Flyway history and service logs for errors. Do not delete the source backup until the restored services pass these checks.
 
-**Test status:** automated tests exercise clean initialization, migrations, migration failure, repeated startup and upgrade fixtures. A full dump/restore disaster-recovery drill has not been run by this runbook; it is documented, not yet an exercised production recovery procedure.
+## Local archive round-trip evidence
+
+**2027-01-01:** A disposable Compose PostgreSQL project was initialized with generated local-only credentials. Distinct probe tables were seeded in `personal_assistant` and `keycloak`; both databases were dumped with `pg_dump -Fc`, restored with `pg_restore --exit-on-error` into separately created empty databases, and the probe values were queried successfully from both restored databases. The temporary dumps, credentials, containers, volumes, and network were removed after verification.
+
+This demonstrates custom-format archive creation and database-level restoration for both configured databases. The Keycloak DB contained only the synthetic probe in this drill; a running Keycloak instance, real realm/session data, service startup after restore, role/grant recovery, and production disaster recovery were not exercised. Keep those checks in the restore procedure above for a full service-level recovery drill.
+
+Automated tests also exercise clean initialization, migrations, migration failure, repeated startup, and upgrade fixtures. This local archive round trip is not a production recovery guarantee or an RPO/RTO commitment.
