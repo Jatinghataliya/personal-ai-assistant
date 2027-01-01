@@ -1,14 +1,46 @@
 package com.personalassistant.gateway;
 
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.springframework.boot.test.context.TestConfiguration;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import reactor.core.publisher.Mono;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
+    private static final AtomicReference<com.sun.net.httpserver.Headers> LAST_DOWNSTREAM_HEADERS = new AtomicReference<>();
+    private static final HttpServer DOWNSTREAM = downstreamServer();
+
     @LocalServerPort
     private int port;
+
+    @DynamicPropertySource
+    static void downstreamUrl(DynamicPropertyRegistry registry) {
+        registry.add("COMMUNICATION_SERVICE_URL", () -> "http://localhost:" + DOWNSTREAM.getAddress().getPort());
+    }
+
+    @AfterAll
+    static void stopDownstream() {
+        DOWNSTREAM.stop(0);
+    }
 
     @Test
     void contextLoads() {
@@ -17,7 +49,41 @@ class ApiGatewayApplicationTests {
     @Test
     void healthIsPublicButApiRoutesRequireBearerAuthentication() {
         client().get().uri("/actuator/health").exchange().expectStatus().isOk();
-        client().get().uri("/api/v1/identity/me").exchange().expectStatus().isUnauthorized();
+        client().get().uri("/api/v1/identity/me").header("X-Request-Id", "attacker-value").exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().value("X-Request-Id", value -> {
+                    assertNotEquals("attacker-value", value);
+                    assertTrue(value.matches("[0-9a-f-]{36}"));
+                });
+    }
+
+    @Test
+    void bootstrapPostPassesEdgeAuthenticationWhileOtherMethodsRemainProtected() {
+        client().post().uri("/api/v1/identity/bootstrap/owner").exchange()
+                .expectStatus().value(status -> assertNotEquals(401, status));
+        client().get().uri("/api/v1/identity/bootstrap/owner").exchange()
+                .expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void communicationRouteStripsIdentityHeadersAndPropagatesGeneratedCorrelationId() {
+        client().get().uri("/api/v1/conversations/test")
+                .header("Authorization", "Bearer valid-test-token")
+                .header("X-User-Id", "spoofed-user")
+                .header("X-User-Roles", "OWNER")
+                .header("X-Authenticated-User", "spoofed-authenticated-user")
+                .header("X-Request-Id", "caller-controlled")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().value("X-Request-Id", value -> {
+                    assertNotEquals("caller-controlled", value);
+                    assertTrue(value.matches("[0-9a-f-]{36}"));
+                });
+        com.sun.net.httpserver.Headers received = LAST_DOWNSTREAM_HEADERS.get();
+        assertNull(received.getFirst("X-User-Id"));
+        assertNull(received.getFirst("X-User-Roles"));
+        assertNull(received.getFirst("X-Authenticated-User"));
+        assertTrue(received.getFirst("X-Request-Id").matches("[0-9a-f-]{36}"));
     }
 
     @Test
@@ -39,5 +105,41 @@ class ApiGatewayApplicationTests {
 
     private WebTestClient client() {
         return WebTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
+    }
+
+    private static HttpServer downstreamServer() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/", exchange -> {
+                LAST_DOWNSTREAM_HEADERS.set(exchange.getRequestHeaders());
+                byte[] body = "downstream-ok".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(body);
+                }
+            });
+            server.start();
+            return server;
+        } catch (IOException exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestDecoderConfiguration {
+        @Bean
+        @Primary
+        ReactiveJwtDecoder testJwtDecoder() {
+            return token -> {
+                if (!token.equals("valid-test-token")) {
+                    return Mono.error(new BadJwtException("Invalid test token"));
+                }
+                Instant now = Instant.now();
+                return Mono.just(Jwt.withTokenValue(token).header("alg", "none")
+                        .issuer("http://localhost:8180/realms/personal-assistant-local")
+                        .audience(List.of("assistant-api")).subject("gateway-test-user")
+                        .issuedAt(now.minusSeconds(1)).expiresAt(now.plusSeconds(60)).build());
+            };
+        }
     }
 }

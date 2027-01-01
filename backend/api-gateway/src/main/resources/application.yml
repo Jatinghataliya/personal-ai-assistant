@@ -11,6 +11,10 @@ spring:
           httpclient:
             connect-timeout: 2000
             response-timeout: 5s
+          default-filters:
+            - RemoveRequestHeader=X-User-Id
+            - RemoveRequestHeader=X-User-Roles
+            - RemoveRequestHeader=X-Authenticated-User
           routes:
             - id: identity-service
               uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
@@ -19,7 +23,7 @@ spring:
             - id: communication-service
               uri: ${COMMUNICATION_SERVICE_URL:http://localhost:8082}
               predicates:
-                - Path=/api/v1/communications/**
+                - Path=/api/v1/conversations/**,/api/v1/messages/**
             - id: ai-orchestration-service
               uri: ${AI_ORCHESTRATION_SERVICE_URL:http://localhost:8083}
               predicates:
