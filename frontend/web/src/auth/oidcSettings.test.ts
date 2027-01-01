@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createOidcSettings } from "./oidcSettings";
+import { createOidcSettings, refreshTokenRenewalArgs } from "./oidcSettings";
 
 const env = {
     VITE_OIDC_AUTHORITY:
@@ -10,9 +10,15 @@ const env = {
 };
 
 describe("OIDC browser storage policy", () => {
+    it("explicitly opts out of iframe authentication for silent renewal", () => {
+        expect(refreshTokenRenewalArgs).toEqual({ forceIframeAuth: false });
+    });
+
     it("uses Authorization Code with PKCE and keeps user tokens in an explicitly in-memory store", async () => {
         const settings = createOidcSettings(env);
         expect(settings.response_type).toBe("code");
+        expect(settings.automaticSilentRenew).toBe(false);
+        expect(settings).not.toHaveProperty("silent_redirect_uri");
         expect(settings.authority).toBe(env.VITE_OIDC_AUTHORITY);
         expect(settings.client_id).toBe("personal-assistant-web");
         await settings.userStore.set(

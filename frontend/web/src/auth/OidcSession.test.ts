@@ -114,7 +114,9 @@ describe("OIDC session coordination", () => {
         await expect(session.accessToken("/")).resolves.toBe(
             renewed.access_token,
         );
-        expect(manager.signinSilent).toHaveBeenCalledOnce();
+        expect(manager.signinSilent).toHaveBeenCalledExactlyOnceWith({
+            forceIframeAuth: false,
+        });
         expect(manager.signinRedirect).not.toHaveBeenCalled();
     });
 

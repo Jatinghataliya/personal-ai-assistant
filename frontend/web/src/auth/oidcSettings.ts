@@ -1,8 +1,14 @@
 import {
     InMemoryWebStorage,
+    type SigninSilentArgs,
     UserManager,
     WebStorageStateStore,
 } from "oidc-client-ts";
+
+/** oidc-client-ts 3.5.0 uses a refresh token unless iframe auth is forced. */
+export const refreshTokenRenewalArgs: SigninSilentArgs = {
+    forceIframeAuth: false,
+};
 
 type OidcPublicEnv = Pick<
     ImportMetaEnv,

@@ -1,10 +1,11 @@
-import type { User } from "oidc-client-ts";
+import type { SigninSilentArgs, User } from "oidc-client-ts";
+import { refreshTokenRenewalArgs } from "./oidcSettings";
 
 export interface OidcManagerPort {
     getUser(): Promise<User | null>;
     signinRedirect(args?: { state?: unknown }): Promise<void>;
     signinRedirectCallback(): Promise<User>;
-    signinSilent(): Promise<User | null>;
+    signinSilent(args?: SigninSilentArgs): Promise<User | null>;
     signoutRedirect(): Promise<void>;
     removeUser(): Promise<void>;
 }
@@ -85,7 +86,7 @@ export class OidcSession {
             return this.refreshInFlight;
         }
         const pending = this.manager
-            .signinSilent()
+            .signinSilent(refreshTokenRenewalArgs)
             .then((user) => {
                 if (!user || user.expired) {
                     throw new Error(
