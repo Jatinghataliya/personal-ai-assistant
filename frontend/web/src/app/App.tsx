@@ -6,7 +6,7 @@ import {
     useLocation,
     useNavigate,
 } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AuthProvider } from "../auth/AuthProvider";
 import { useAuth } from "../auth/AuthContext";
@@ -24,15 +24,29 @@ import { OidcCallbackPage } from "../pages/OidcCallbackPage";
 import { AccountPage, WorkspacePage } from "../pages/WorkspacePages";
 import { AppShell } from "../layouts/AppShell";
 import { FullPageStatus } from "../components/FullPageStatus";
+import type { AccessTokenProvider } from "../services/apiClient";
 
 function ProtectedIdentity({
     children,
 }: {
-    children(profile: IdentityProfile, roles: string[]): ReactNode;
+    children(
+        profile: IdentityProfile,
+        roles: string[],
+        getAccessToken: AccessTokenProvider,
+        onAuthenticationExpired: () => void,
+    ): ReactNode;
 }) {
     const auth = useAuth();
     const location = useLocation();
     const { status, accessToken } = auth;
+    const { clearUnauthorized, startLogin } = auth;
+    const getAccessToken = useCallback(
+        () => accessToken(location.pathname),
+        [accessToken, location.pathname],
+    );
+    const onAuthenticationExpired = useCallback(() => {
+        void clearUnauthorized().then(() => startLogin(location.pathname));
+    }, [clearUnauthorized, startLogin, location.pathname]);
     const [retry, setRetry] = useState(0);
     const [result, setResult] = useState<{
         key: string;
@@ -50,7 +64,7 @@ function ProtectedIdentity({
             return;
         }
         let active = true;
-        void loadIdentity(() => accessToken(location.pathname))
+        void loadIdentity(getAccessToken)
             .then((next) => {
                 if (active) setResult({ key: identityKey, identity: next });
             })
@@ -68,7 +82,7 @@ function ProtectedIdentity({
         return () => {
             active = false;
         };
-    }, [status, accessToken, identityKey, location.pathname, subject]);
+    }, [status, getAccessToken, identityKey, location.pathname, subject]);
 
     if (identity.kind === "loading") {
         return <FullPageStatus label="Loading your account" />;
@@ -104,7 +118,7 @@ function ProtectedIdentity({
             />
         );
     }
-    return <>{children(identity.profile, identity.authorization.roles)}</>;
+    return <>{children(identity.profile, identity.authorization.roles, getAccessToken, onAuthenticationExpired)}</>;
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -143,11 +157,13 @@ function ApplicationRoutes() {
                 element={
                     <ProtectedRoute>
                         <ProtectedIdentity>
-                            {(profile, roles) => (
+                            {(profile, roles, getAccessToken, onAuthenticationExpired) => (
                                 <AppShell profile={profile} roles={roles}>
                                     <WorkspacePage
                                         profile={profile}
                                         roles={roles}
+                                        getAccessToken={getAccessToken}
+                                        onAuthenticationExpired={onAuthenticationExpired}
                                     />
                                 </AppShell>
                             )}

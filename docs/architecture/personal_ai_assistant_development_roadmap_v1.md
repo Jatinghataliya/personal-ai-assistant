@@ -124,6 +124,8 @@ Work:
 
 **Exit criteria:** A user can sign in, create multiple independent conversations, reopen and continue them; messages survive restarts; responses stream; users cannot access each other's conversations.
 
+**M9 implementation status:** Conversation creation, listing, retrieval, rename, delete and user-message history are implemented in Communication Service and the React workspace. Messages persist in PostgreSQL and are isolated by application user. M9 does not generate assistant replies or stream AI output. The earlier Phase 1 streaming-response exit item remains future work and must not be inferred from M9 completion.
+
 ### Phase 2 — LLM Gateway
 
 **Objective:** Isolate model providers and make model use observable and controllable.

@@ -1,21 +1,20 @@
-import {
-    ArrowUpRight,
-    Check,
-    MessageSquareText,
-    ShieldCheck,
-    Sparkles,
-    UserRound,
-} from "lucide-react";
+import { ArrowUpRight, ShieldCheck, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { IdentityProfile } from "../identity/types";
 import { AccountMenuAction } from "../layouts/AppShell";
+import { ConversationWorkspace } from "./ConversationWorkspace";
+import type { AccessTokenProvider } from "../services/apiClient";
 
 export function WorkspacePage({
     profile,
     roles,
+    getAccessToken,
+    onAuthenticationExpired,
 }: {
     profile: IdentityProfile;
     roles: string[];
+    getAccessToken: AccessTokenProvider;
+    onAuthenticationExpired(): void;
 }) {
     const name =
         profile.displayName?.trim() || profile.email?.split("@")[0] || "there";
@@ -39,50 +38,10 @@ export function WorkspacePage({
                 </span>
             </section>
 
-            <section
-                className="workspace-welcome"
-                aria-labelledby="welcome-title"
-            >
-                <div className="welcome-copy">
-                    <span className="welcome-kicker">
-                        <span className="welcome-kicker-dot" /> WORKSPACE READY
-                    </span>
-                    <h2 id="welcome-title">Make room for your next thought.</h2>
-                    <p>
-                        Your conversations will live here when that feature is
-                        available.
-                    </p>
-                </div>
-                <div className="welcome-art" aria-hidden="true">
-                    <span className="art-ring art-ring--one" />
-                    <span className="art-ring art-ring--two" />
-                    <span className="art-core">
-                        <Sparkles size={20} strokeWidth={1.7} />
-                    </span>
-                </div>
-            </section>
-
-            <section className="section-heading">
-                <div>
-                    <h2>Conversations</h2>
-                    <p>Private threads for your work with the assistant.</p>
-                </div>
-                <span className="coming-soon-label">COMING SOON</span>
-            </section>
-            <section className="empty-state" aria-label="No conversations yet">
-                <div className="empty-icon">
-                    <MessageSquareText size={19} aria-hidden="true" />
-                </div>
-                <h3>No conversations yet</h3>
-                <p>
-                    Conversation creation is planned for a later milestone. Your
-                    workspace will stay empty until it is ready.
-                </p>
-                <span className="empty-confirmation">
-                    <Check size={14} aria-hidden="true" /> No sample or
-                    generated activity
-                </span>
-            </section>
+            <ConversationWorkspace
+                getAccessToken={getAccessToken}
+                onAuthenticationExpired={onAuthenticationExpired}
+            />
 
             <section className="account-preview">
                 <div className="account-preview-icon">

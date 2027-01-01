@@ -88,7 +88,7 @@ class CommunicationServiceApplicationTests {
             assertEquals("ecs", context.getEnvironment().getProperty("logging.structured.format.console"));
         }
         try (Connection connection = migrationConnection(); Statement statement = connection.createStatement()) {
-            assertEquals(1, scalar(statement, "SELECT count(*) FROM communication.communication_flyway_schema_history WHERE success"));
+            assertEquals(2, scalar(statement, "SELECT count(*) FROM communication.communication_flyway_schema_history WHERE success"));
         } catch (SQLException exception) {
             throw new AssertionError(exception);
         }
@@ -241,7 +241,7 @@ class CommunicationServiceApplicationTests {
             assertNotNull(second);
         }
         try (Connection connection = migrationConnection(); Statement statement = connection.createStatement()) {
-            assertEquals(1, scalar(statement, "SELECT count(*) FROM communication.communication_flyway_schema_history WHERE success"));
+            assertEquals(2, scalar(statement, "SELECT count(*) FROM communication.communication_flyway_schema_history WHERE success"));
         }
     }
 

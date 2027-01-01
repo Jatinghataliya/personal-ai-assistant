@@ -36,6 +36,8 @@ spring:
         observation-enabled: true
 
 security:
+  identity:
+    base-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
   tokens:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/personal-assistant-local}
     api-audience: ${KEYCLOAK_API_AUDIENCE:assistant-api}

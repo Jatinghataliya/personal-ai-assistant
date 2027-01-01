@@ -1,6 +1,6 @@
 # Personal AI Assistant
 
-A Java 21, Spring Boot multi-module project that establishes the backend foundation for a personal AI assistant. The repository currently provides five independently runnable Spring Boot service shells; product functionality is planned for later phases.
+A Java 21, Spring Boot multi-module project for a personal AI assistant. It includes Keycloak-backed web authentication and the M9 conversation and user-message persistence vertical slice; assistant response generation remains future work.
 
 ## Technology stack
 
@@ -41,7 +41,7 @@ personal-ai-assistant/
 |---|---:|---|
 | API Gateway | 8080 | Validates Keycloak access tokens and routes Identity and platform APIs. |
 | Identity Service | 8081 | Validates Keycloak access tokens and manages application profiles, lifecycle, roles and current authorization state. |
-| Communication Service | 8082 | Communication service application shell; messaging behavior is not implemented. |
+| Communication Service | 8082 | Owns conversation and message persistence, conversation ownership and message ordering. |
 | AI Orchestration Service | 8083 | Orchestration service application shell; workflows and agents are not implemented. |
 | LLM Gateway | 8084 | LLM integration service shell; provider calls are not implemented. |
 
@@ -220,7 +220,7 @@ npm run dev
 
 The browser uses Keycloak Authorization Code + PKCE through the public `personal-assistant-web` client. Access and refresh tokens live in an explicit in-memory OIDC user store. A separate session state store keeps only temporary authorization state and the PKCE verifier across the top-level redirect. After a full reload the app starts authorization again; an active Keycloak SSO session can restore the user. The app calls `GET /api/v1/identity/me/authorization` and `GET /api/v1/identity/me` through the Gateway, and displays only Identity-owned role data. The OWNER bootstrap remains an operator task and is never exposed to the browser.
 
-Conversations and Projects are visible but marked unavailable. The workspace has no fabricated conversations or AI output. The account view is read-only. Authentication state, storage, identity mapping and API behavior are covered by Vitest; a real Keycloak/Gateway login and logout procedure is documented in [the frontend guide](frontend/web/README.md).
+M9 provides authenticated conversation creation, listing, retrieval, rename and delete, plus USER-message persistence and history. Communication Service independently validates Keycloak JWTs and asks Identity Service for current account authorization before every operation; it scopes all queries to the resolved application user. Conversations and messages persist in PostgreSQL's service-owned `communication` schema. Message deletion cascades when a conversation is deleted. No assistant reply is generated or fabricated. Projects remain unavailable and account details remain read-only. See [the Communication Service guide](backend/communication-service/README.md) and [the conversation OpenAPI contract](contracts/openapi/communication-v1.yaml).
 
 Run the frontend checks independently:
 

@@ -1,7 +1,6 @@
 import {
     LogOut,
     MessageSquareText,
-    Plus,
     Settings2,
     Sparkles,
     FolderKanban,
@@ -32,21 +31,6 @@ export function AppShell({
                     </span>
                     <span className="brand-name">Personal Assistant</span>
                 </div>
-
-                <button
-                    className="button button--new"
-                    type="button"
-                    disabled
-                    aria-describedby="new-conversation-help"
-                >
-                    <Plus aria-hidden="true" size={16} />
-                    <span>New conversation</span>
-                    <span className="soon-pill">Soon</span>
-                </button>
-                <span id="new-conversation-help" className="sr-only">
-                    Conversation creation will be available in a later
-                    milestone.
-                </span>
 
                 <div className="nav-group-label">WORKSPACE</div>
                 <nav className="primary-nav" aria-label="Primary">
