@@ -1,0 +1,88 @@
+:root {
+    color-scheme: light;
+    font-family:
+        Inter,
+        ui-sans-serif,
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+
+    --canvas: #f7f6f3;
+    --surface: #ffffff;
+    --surface-muted: #fbfaf8;
+    --ink: #24252d;
+    --ink-muted: #777983;
+    --ink-soft: #a1a2aa;
+    --line: #e9e8e4;
+    --line-strong: #deddd8;
+    --accent: #4f46c8;
+    --accent-strong: #4338b7;
+    --accent-soft: #eeedfc;
+    --success: #398567;
+    --success-soft: #edf7f1;
+    --warning: #8c631e;
+    --warning-soft: #faf4e9;
+    --danger: #a44444;
+    --danger-soft: #fbefed;
+
+    --font-xs: 0.72rem;
+    --font-sm: 0.82rem;
+    --font-md: 0.93rem;
+    --font-lg: 1.08rem;
+    --font-xl: 1.48rem;
+    --font-2xl: clamp(1.72rem, 2.4vw, 2.15rem);
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+
+    --radius-sm: 0.45rem;
+    --radius-md: 0.7rem;
+    --radius-lg: 1rem;
+    --radius-xl: 1.25rem;
+    --radius-pill: 999px;
+    --shadow-panel: 0 8px 30px rgb(34 35 45 / 4%), 0 1px 3px rgb(34 35 45 / 4%);
+    --sidebar-width: 250px;
+    --control-height: 2.5rem;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+    min-width: 320px;
+    min-height: 100%;
+    margin: 0;
+}
+
+body {
+    min-height: 100vh;
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: var(--font-md);
+    line-height: 1.5;
+}
+
+button,
+a {
+    font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible {
+    outline: 3px solid rgb(79 70 200 / 35%);
+    outline-offset: 2px;
+}

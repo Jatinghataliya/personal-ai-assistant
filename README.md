@@ -9,7 +9,7 @@ A Java 21, Spring Boot multi-module project that establishes the backend foundat
 - Spring AI 2.1.1 (dependencies are present in the LLM Gateway; no model calls are implemented)
 - Spring Cloud 2026.0.1
 - Maven multi-module build
-- React.js frontend directory (not implemented)
+- React, TypeScript and Vite frontend with Keycloak authentication foundation
 
 ## Repository structure
 
@@ -29,6 +29,7 @@ personal-ai-assistant/
 │   ├── architecture/
 │   └── development/
 ├── frontend/
+│   └── web/                 # React + TypeScript application
 ├── infrastructure/docker/
 ├── .github/workflows/build.yml
 └── pom.xml
@@ -38,7 +39,7 @@ personal-ai-assistant/
 
 | Service | Port | Responsibility boundary |
 |---|---:|---|
-| API Gateway | 8080 | Reactive gateway application shell; routing is not configured yet. |
+| API Gateway | 8080 | Validates Keycloak access tokens and routes Identity and platform APIs. |
 | Identity Service | 8081 | Validates Keycloak access tokens and manages application profiles, lifecycle, roles and current authorization state. |
 | Communication Service | 8082 | Communication service application shell; messaging behavior is not implemented. |
 | AI Orchestration Service | 8083 | Orchestration service application shell; workflows and agents are not implemented. |
@@ -206,3 +207,27 @@ To start and smoke-check local infrastructure after setting disposable values in
 ```
 
 The script checks Compose validity and loopback port bindings, PostgreSQL database separation/health, RabbitMQ health/management, and Keycloak discovery/JWKS. Service health and the optional telemetry profile are opt-in checks. Service migrations are exercised by Maven Testcontainers suites, not by a database-volume reset. Operational procedures and limits are in [backup and restore](docs/operations/backup-and-restore.md), [RabbitMQ dead-letter and replay](docs/operations/rabbitmq-dead-letter-and-replay.md), [Keycloak key rotation](docs/operations/keycloak-key-rotation-and-recovery.md), and [troubleshooting](docs/operations/troubleshooting.md). A disposable database archive round trip is recorded in the backup runbook; a service-level disaster-recovery drill and business-message replay are not yet exercised because the repository has no business consumer or message effect to recover.
+
+## Frontend foundation and authentication (M8)
+
+The Vite app is in `frontend/web` and runs at `http://localhost:5173`. Copy `frontend/web/.env.example` to `frontend/web/.env.local`; it contains only public local OIDC and API settings. Do not add client secrets or credentials to Vite variables.
+
+```powershell
+cd frontend/web
+npm ci
+npm run dev
+```
+
+The browser uses Keycloak Authorization Code + PKCE through the public `personal-assistant-web` client. Access and refresh tokens live in an explicit in-memory OIDC user store. A separate session state store keeps only temporary authorization state and the PKCE verifier across the top-level redirect. After a full reload the app starts authorization again; an active Keycloak SSO session can restore the user. The app calls `GET /api/v1/identity/me/authorization` and `GET /api/v1/identity/me` through the Gateway, and displays only Identity-owned role data. The OWNER bootstrap remains an operator task and is never exposed to the browser.
+
+Conversations and Projects are visible but marked unavailable. The workspace has no fabricated conversations or AI output. The account view is read-only. Authentication state, storage, identity mapping and API behavior are covered by Vitest; a real Keycloak/Gateway login and logout procedure is documented in [the frontend guide](frontend/web/README.md).
+
+Run the frontend checks independently:
+
+```powershell
+npm run lint
+npm test
+npm run build
+```
+
+GitHub Actions keeps the Maven `verify` job and runs a separate Node 24 frontend job using `npm ci`, lint, tests and a production build.

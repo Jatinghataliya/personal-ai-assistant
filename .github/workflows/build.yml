@@ -21,3 +21,27 @@ jobs:
           cache: maven
       - name: Verify Maven reactor
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/web/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend/web
+        run: npm ci
+      - name: Lint frontend
+        working-directory: frontend/web
+        run: npm run lint
+      - name: Test frontend
+        working-directory: frontend/web
+        run: npm test
+      - name: Build frontend
+        working-directory: frontend/web
+        run: npm run build
