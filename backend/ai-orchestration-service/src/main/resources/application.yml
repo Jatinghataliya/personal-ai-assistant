@@ -4,16 +4,49 @@ server:
 spring:
   application:
     name: ai-orchestration-service
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:assistant_dev}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:personal-assistant}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+      observation-enabled: true
+    listener:
+      simple:
+        observation-enabled: true
 security:
   tokens:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/personal-assistant-local}
     api-audience: ${KEYCLOAK_API_AUDIENCE:assistant-api}
 
 management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,rabbit
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+logging:
+  pattern:
+    correlation: "[${spring.application.name},trace=%X{traceId:-},span=%X{spanId:-}] "

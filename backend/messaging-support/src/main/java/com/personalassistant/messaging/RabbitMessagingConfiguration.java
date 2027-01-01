@@ -45,6 +45,7 @@ public class RabbitMessagingConfiguration {
         configurePublisherReliability(connectionFactory);
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMandatory(true);
+        template.setObservationEnabled(true);
         template.setReturnsCallback(returned -> { });
         return template;
     }
@@ -73,6 +74,7 @@ public class RabbitMessagingConfiguration {
         factory.setConnectionFactory(connectionFactory);
         factory.setDefaultRequeueRejected(false);
         factory.setAdviceChain(eventListenerRetryInterceptor);
+        factory.setObservationEnabled(true);
         return factory;
     }
 }

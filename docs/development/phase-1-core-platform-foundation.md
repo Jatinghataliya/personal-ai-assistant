@@ -1,6 +1,6 @@
 # Phase 1 — Core Platform Foundation
 
-**Status:** M1 infrastructure, M2 database ownership/Flyway, M3 Identity Service, M4 Gateway/resource-server authentication, M4.1 hardening and the M5 reusable RabbitMQ foundation are implemented on `feat/m5-rabbitmq-messaging-foundation`.
+**Status:** M1 infrastructure, M2 database ownership/Flyway, M3 Identity Service, M4 Gateway/resource-server authentication, M4.1 hardening and the M5 reusable RabbitMQ foundation are implemented. M6 telemetry is implemented on `feat/m6-observability-telemetry`.
 **Baseline inspected:** repository and architecture documents present on 2026-12-31.  
 **Scope:** foundations for five existing backend modules plus the approved minimal sign-in and conversation/chat vertical slice. New domain services and Temporal workflows remain out of scope.
 
@@ -32,8 +32,10 @@ flowchart LR
     Communication -. owned events .-> MQ
     Orchestration -. owned events .-> MQ
     LLM -. owned events .-> MQ
-    Apps[Five services] -. metrics and traces .-> OTel[OpenTelemetry SDK / Collector]
-    OTel -.-> Obs[Prometheus / Grafana / approved trace and log stores]
+    Apps[Five services] -. protected metrics .-> Prom[Prometheus]
+    Apps -. W3C trace context and trace-correlated logs .-> Trace[No trace storage selected]
+    MQ -. broker metrics .-> Prom
+    Prom --> Grafana[Grafana dashboards]
 ```
 
 Keycloak owns authentication credentials, password policy, login sessions, token issuance, signing keys and Google identity federation. Identity Service owns application profiles, account lifecycle and application-specific role policy/assignments. Keycloak’s role claims, when used, are a projection of Identity-managed assignments, not a separate role-administration surface. Compose runs Keycloak locally alongside PostgreSQL and RabbitMQ; developers can run Java services from Maven Wrapper. No real Google credentials are needed for local sign-in.
@@ -207,12 +209,12 @@ Local realm export omits or disables the Google Identity Provider. Local email/p
 
 Create infra-only Compose under `infrastructure/docker/`. The M1 implementation pins `pgvector/pgvector:0.8.7-pg17-bookworm`, `rabbitmq:4.4.0-management`, and `quay.io/keycloak/keycloak:26.7.4`. PostgreSQL publishes loopback port 5432 and initializes `personal_assistant` (owner `assistant_migrator`) and `keycloak` (owner `keycloak`) only when its named data volume is empty. The checked-in init script uses Postgres entrypoint first-initialization semantics; changing `.env` later does not recreate roles/passwords. Resetting with `docker compose down -v` destroys local data.
 
-RabbitMQ publishes loopback AMQP 5672 and management UI 15672, with a named data volume and broker ping health check. Keycloak runs `start-dev` only for local use, waits for PostgreSQL health, and publishes browser/admin port 8180 and management health/metrics port 9000 on loopback. Its canonical issuer is `http://localhost:8180/realms/personal-assistant-local`; realm import comes from `infrastructure/docker/keycloak/realm/`. The readiness probe uses Keycloak's management endpoint. Never expose these dev-mode endpoints beyond loopback or use dev mode in deployed environments.
+RabbitMQ publishes loopback AMQP 5672, management UI 15672 and Prometheus metrics 15692, with a named data volume, broker ping health check and the Prometheus plugin enabled via the versioned `enabled_plugins` file. Keycloak runs `start-dev` only for local use, waits for PostgreSQL health, and publishes browser/admin port 8180 and management health/metrics port 9000 on loopback. Its canonical issuer is `http://localhost:8180/realms/personal-assistant-local`; realm import comes from `infrastructure/docker/keycloak/realm/`. The readiness probe uses Keycloak's management endpoint. Never expose these dev-mode endpoints beyond loopback or use dev mode in deployed environments.
 
 Required credentials are supplied through ignored `.env` copied from `.env.example`; Compose interpolation fails when required values are missing or empty. The example contains variable names and non-secret placeholders only. Use unique disposable local passwords. The realm export contains no human users, Google provider, bootstrap-admin password, or signing key. It contains an environment placeholder for the confidential Identity Admin client secret. Local startup creates no application user: an operator provisions the first owner using the M3 bootstrap procedure. Google federation remains disabled and requires no credentials locally.
 
 From the repository root, use `docker compose -f infrastructure/docker/docker-compose.yml up -d`, then `docker compose -f infrastructure/docker/docker-compose.yml ps`. Check Keycloak readiness at `http://localhost:9000/health/ready`, discovery at `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`, and broker health with `docker compose -f infrastructure/docker/docker-compose.yml exec rabbitmq rabbitmq-diagnostics -q ping`. Use `docker compose ... down` to stop while preserving volumes; `down -v` removes data. Run the containers only on a trusted local machine.
-- Optional `observability` profile for OTel Collector, Prometheus, Grafana. Keep base `up` lightweight. A trace store/UI is not selected by existing architecture; see approval decisions.
+- Optional `observability` profile for Prometheus and Grafana. Keep base `up` lightweight. Trace storage/UI is not selected by existing architecture; see approval decisions.
 - Add exporters only if app/platform metrics need them; do not expose database contents/credentials.
 
 Pin supported image tags (prefer digests for CI/reproducibility, never `latest`). Bind to `127.0.0.1`: PostgreSQL 5432, AMQP 5672, Rabbit management 15672, documented metrics/UI ports. Do not expose DB/broker to LAN. Include health checks, volumes and resource guidance. This is not HA production infrastructure.
@@ -223,16 +225,18 @@ The realm export contains public SPA client `personal-assistant-web`, bearer-onl
 
 ## 9. Observability and health
 
-Current services expose only Actuator `health`/`info`, health details hidden. Add liveness/readiness groups and protected Prometheus endpoint after adding registry dependency. Do not expose env/config/beans/mappings/heap dump or arbitrary Actuator endpoints. Readiness reflects dependencies required for useful traffic; liveness should not fail just because DB/Rabbit is temporarily unavailable.
+Each service exposes Actuator `health`, `info`, and bearer-protected `prometheus`. Health details stay hidden. Liveness/readiness paths are enabled. Identity and Communication readiness include PostgreSQL; Communication and AI Orchestration readiness include RabbitMQ. Gateway, Orchestration and LLM readiness otherwise reflect application readiness, while liveness does not fail solely because DB/Rabbit is unavailable. Do not expose env/config/beans/mappings/heap dump or arbitrary Actuator endpoints.
 
-Use Micrometer and OpenTelemetry context propagation. Structured logs include time, service, environment, level, trace/span IDs, correlation ID and error code. Never log Authorization/Cookie headers, secrets, prompts, message/email/document content or raw SQL parameters. Apply retention/access controls.
+Use Micrometer Prometheus registry and Micrometer Tracing with the OpenTelemetry bridge for W3C context propagation. The optional Compose `observability` profile runs Prometheus and Grafana; service scrape uses a dedicated confidential Keycloak client-credentials client projected into the `assistant-api` audience. RabbitMQ's Prometheus plugin exposes broker/queue metrics on its local metrics port. A provisioned dashboard covers request volume, 5xx rate, p95 latency, JVM heap, Hikari active connections, ready queue depth and unacknowledged messages. HTTP latency histogram buckets are enabled. Keep metric labels bounded; never label by user, request, conversation, message or trace ID.
+
+Service logs include application name and trace/span correlation IDs through MDC. Never log Authorization/Cookie headers, secrets, prompts, message/email/document content or raw SQL parameters. Apply retention/access controls. Liveness/readiness health responses expose no component detail. Prometheus and Grafana bind to loopback in local Compose; Prometheus service scrapes authenticate with OAuth2 client credentials and no secret is committed.
 
 - **Metrics:** request rate/latency/error, JVM, DB pool, migration outcome, broker publish/consume/retry/DLQ and queue depth. No user IDs/high-cardinality sensitive labels.
 - **Traces:** Gateway-to-service propagation and DB/broker spans with sampling and redaction.
 - **Dashboards/alerts:** availability, p95/p99, errors, dependency health, queue age/depth and DLQ growth. Set numeric SLOs after baseline.
 - **LLM telemetry:** not active yet. Later record provider/model, latency and token counts; exclude prompts/output absent privacy review. Langfuse is in broader architecture but not needed in foundation.
 
-An OTel Collector transports/processes telemetry but is not a durable trace query UI. Pick a trace backend explicitly before claiming end-to-end trace storage.
+Trace context propagates through instrumented HTTP and RabbitMQ edges and is available in correlated logs. M6 configures no span exporter, OpenTelemetry Collector, trace database or trace UI; complete trace storage/query remains an open human decision. Sampling is environment-configurable and defaults to 100% for local diagnostics; production sampling must be set deliberately after load/cost review.
 
 ## 9.1 Messaging foundation (M5)
 
@@ -278,7 +282,7 @@ CI runs unit/contract every change and container integration on PRs where Docker
 | **M3 — Identity boundary** | Implement JWT validation (issuer/signature/time/audience), stable subject-to-UUID mapping, profile/lifecycle/role APIs, controlled first-owner bootstrap, least-privileged Keycloak Admin API client, durable projection retry/reconciliation and audited privileged changes. | Wrong issuer/audience, bad signature, expired JWT and missing token fail closed; exact `(issuer, subject)` is unique; first login never creates/provisions/promotes; disabled status is returned immediately and protected-service cache contract is ≤30 s; OWNER/ADMIN grants require approval references; other service role caches must remain ≤5 min for ordinary roles and ≤1 min for privileged revocations, using Identity as authority; projection failures remain retryable and drift is reconciled; no credentials or token material are stored/logged. |
 | **M4 — Gateway/protected API** | Configure Gateway and each resource server for Keycloak discovery/JWKS and audience validation; add explicit routes, restrictive CORS, bearer-only CSRF policy, correlation IDs and connection/response timeouts. Avoid retries for writes and do not add a rate-limit store without an approved dependency. | Missing/invalid/wrong-audience/expired JWTs fail closed at Gateway and service; health remains public; browser origin is allow-listed without cookie credentials; owner services consult current Identity authorization and enforce ownership; JWKS rotation works; downstream outages fail closed within configured timeout bounds. |
 | **M5 — Messaging reliability** | Add reusable RabbitMQ connection/configuration, durable shared exchange/DLX/parking queue topology, event envelope/schema, publisher confirms and returns, bounded listener retry, idempotent-dispatch SPI and broker integration tests. Defer business event and service queue until a real flow exists. | Broker topology redeclares durably; confirmed/routed publishing succeeds; unroutable/nack/timeout fails visibly; consumer failure retries within the configured bound and reaches DLQ; duplicate event IDs are dispatched once through a durable store contract; envelope follows JSON Schema; no event-specific outbox/inbox or business event is invented. |
-| **M6 — Telemetry** | Health groups, Prometheus metrics, trace propagation/collector, dashboards/redaction; approved trace backend if selected. | Correct readiness/liveness; protected scrape; request correlated across services; no sensitive telemetry; dependency/DLQ visible. |
+| **M6 — Telemetry** | Health groups, Prometheus metrics and protected scrape, W3C trace propagation/log correlation, optional local Prometheus/Grafana profile, RabbitMQ metrics and dashboard. Do not select a trace backend. | Liveness/readiness reflect configured dependencies; metrics require authenticated scrape; traces correlate across instrumented edges/logs without stored spans; dashboards show service traffic/errors/latency/JVM/DB and RabbitMQ queues; telemetry excludes secrets and high-cardinality personal identifiers. |
 | **M7 — Integration hardening** | Testcontainers, API/contract/security/failure tests, Compose smoke and migration/backup/replay/key-rotation runbooks. | CI covers migration/broker failures; clean setup reproducible; restore/replay exercised; tests require no provider secrets. |
 
 ## 13. Risks and trade-offs
@@ -327,7 +331,7 @@ The following non-M3 decisions remain open:
 3. **DB isolation:** decide when workload or isolation needs justify a managed or separately deployed database.
 4. **Messaging:** first event, envelope/version, idempotency retention, retry/DLQ limits, replay owner and whether any Phase 1 write needs an outbox.
 5. **Central configuration:** this spec recommends environment-based config and no Spring Cloud Config Server. If a runtime central config service is required, approve its operator, availability, encryption and bootstrap.
-6. **Tracing and operations:** select trace storage/query backend; approve audit retention, backup RPO/RTO, and numeric SLO/alert targets.
+6. **Tracing and operations:** select trace storage/query backend and exporter/collector topology; approve audit retention, backup RPO/RTO, and numeric SLO/alert targets. M6 intentionally enables propagation and log correlation without persisting spans.
 
 ## 15. Summary and first implementation task
 

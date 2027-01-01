@@ -64,7 +64,7 @@ docker compose -f infrastructure/docker/docker-compose.yml up -d
 docker compose -f infrastructure/docker/docker-compose.yml ps
 ```
 
-The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5432`, RabbitMQ AMQP at `localhost:5672` and management UI at `localhost:15672`, and Keycloak at `localhost:8180`. Keycloak readiness is `http://localhost:9000/health/ready`; local realm discovery is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`. The first startup creates separate `personal_assistant` and `keycloak` databases. Database initialization scripts run only on an empty PostgreSQL volume, so changing credentials in `.env` does not update an existing volume. M3 also requires distinct random values for `KEYCLOAK_IDENTITY_ADMIN_CLIENT_SECRET` and `IDENTITY_BOOTSTRAP_TOKEN`; keep both only in ignored `.env` and the Identity host process environment.
+The local stack binds only to loopback: PostgreSQL with pgvector at `localhost:5432`, RabbitMQ AMQP at `localhost:5672`, management UI at `localhost:15672` and Prometheus metrics at `localhost:15692`, and Keycloak at `localhost:8180`. Keycloak readiness is `http://localhost:9000/health/ready`; local realm discovery is `http://localhost:8180/realms/personal-assistant-local/.well-known/openid-configuration`. The first startup creates separate `personal_assistant` and `keycloak` databases. Database initialization scripts run only on an empty PostgreSQL volume, so changing credentials in `.env` does not update an existing volume. M3 also requires distinct random values for `KEYCLOAK_IDENTITY_ADMIN_CLIENT_SECRET` and `IDENTITY_BOOTSTRAP_TOKEN`; keep both only in ignored `.env` and the Identity host process environment.
 
 Stop containers and preserve local data with `docker compose -f infrastructure/docker/docker-compose.yml down`. Adding `-v` removes the named database and broker volumes and permanently deletes their local data. Keycloak uses development mode and must stay local.
 
@@ -170,3 +170,17 @@ Each service has an isolated context-load test and can be built with Maven using
 | LLM Gateway | 8084 | `http://localhost:8084/actuator/health` |
 
 The info endpoint is available at `/actuator/info` on the same port.
+
+## Observability and telemetry (Phase 1 M6)
+
+The optional `observability` Compose profile runs Prometheus and Grafana. It scrapes the five host-run services over OAuth2 client credentials from the local Keycloak realm and scrapes RabbitMQ's Prometheus plugin on the Compose network. Service `/actuator/prometheus` endpoints require a valid Keycloak bearer token; only health endpoints are public. Metrics include HTTP request count/latency, JVM and Hikari pool signals, plus RabbitMQ queue depth and unacknowledged messages. A provisioned Grafana dashboard presents these signals.
+
+Set `PROMETHEUS_OAUTH_CLIENT_SECRET` and `GRAFANA_ADMIN_PASSWORD` in ignored `.env`; the realm client uses the same `assistant-api` audience required by the services. For local infrastructure, start the optional profile with:
+
+```powershell
+docker compose --env-file .env -f infrastructure/docker/docker-compose.yml --profile observability up -d
+```
+
+Grafana is at `http://localhost:3000` and Prometheus at `http://localhost:9090`; both bind to loopback. Services still run from Maven as shown above. Liveness and readiness are available at `/actuator/health/liveness` and `/actuator/health/readiness` on each service. Readiness includes the database for Identity and Communication and RabbitMQ for Communication and AI Orchestration; liveness stays independent of those dependencies.
+
+Micrometer tracing uses W3C trace-context propagation and puts trace/span IDs in service log correlation fields. No span exporter, collector, trace database or trace UI is configured, so this provides propagation and log correlation but does not retain/query complete distributed traces. Selecting a trace backend and its access/retention policy remains an explicit architecture decision. Do not log tokens, credentials, request bodies, prompts, personal content or raw SQL parameters.
