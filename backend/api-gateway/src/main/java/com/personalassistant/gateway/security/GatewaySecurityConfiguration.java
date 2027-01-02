@@ -48,7 +48,7 @@ public class GatewaySecurityConfiguration {
         cors.setAllowedOrigins(List.of(allowedOrigin));
         cors.setAllowedMethods(List.of(HttpMethod.GET.name(), HttpMethod.POST.name(), HttpMethod.PUT.name(),
                 HttpMethod.PATCH.name(), HttpMethod.DELETE.name(), HttpMethod.OPTIONS.name()));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id", "Idempotency-Key"));
         cors.setExposedHeaders(List.of("X-Request-Id"));
         cors.setAllowCredentials(false);
         cors.setMaxAge(600L);

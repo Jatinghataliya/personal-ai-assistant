@@ -142,6 +142,27 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void corsAllowsIdempotencyKeyOnConversationPostPreflight() {
+        client().options().uri("/api/v1/ai/conversations/test/messages")
+                .header("Origin", "http://localhost:5173")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization,content-type,accept,x-request-id,idempotency-key")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:5173")
+                .expectHeader().value("Access-Control-Allow-Headers", value -> {
+                    String normalized = value.toLowerCase(java.util.Locale.ROOT);
+                    assertTrue(normalized.contains("authorization"));
+                    assertTrue(normalized.contains("content-type"));
+                    assertTrue(normalized.contains("accept"));
+                    assertTrue(normalized.contains("x-request-id"));
+                    assertTrue(normalized.contains("idempotency-key"));
+                    assertNotEquals("*", value);
+                })
+                .expectHeader().doesNotExist("Access-Control-Allow-Credentials");
+    }
+
+    @Test
     void downstreamTimeoutReturnsGatewayTimeoutAndDoesNotRetryWrite() {
         int before = SLOW_WRITE_REQUESTS.get();
         client().post().uri("/api/v1/conversations/slow")
