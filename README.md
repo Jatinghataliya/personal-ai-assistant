@@ -194,6 +194,14 @@ Each service has an isolated context-load test and can be built with Maven using
 
 The info endpoint is available at `/actuator/info` on the same port.
 
+To start local infrastructure and all five backend services plus the frontend in separate PowerShell windows, create/configure `.env` as described above and run:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\infrastructure\docker\start-local.ps1
+```
+
+Add `-Observability` to also start Prometheus, Grafana and the OpenTelemetry Collector. The launcher checks Docker Compose and app health endpoints; if Ollama is selected, it starts Ollama when installed and reports if the configured model needs to be pulled. Install frontend dependencies first with `npm ci` in `frontend/web`.
+
 ## Observability and telemetry (Phase 1 M6)
 
 The optional `observability` Compose profile runs Prometheus, Grafana and the OpenTelemetry Collector. It scrapes the five host-run services over OAuth2 client credentials from the local Keycloak realm and scrapes RabbitMQ's Prometheus plugin on the Compose network. Service `/actuator/prometheus` endpoints require a valid Keycloak bearer token; only health endpoints are public. Metrics include HTTP request count/latency, JVM and Hikari pool signals, plus RabbitMQ queue depth and unacknowledged messages. A provisioned Grafana dashboard presents these signals.
