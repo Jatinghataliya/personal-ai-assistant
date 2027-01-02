@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConversationWorkspace } from "./ConversationWorkspace";
 import {
     createConversation,
-    createMessage,
+    generateMessage,
     deleteConversation,
     listConversations,
     listMessages,
@@ -15,7 +15,7 @@ import { ApiError } from "../services/apiClient";
 
 vi.mock("../services/conversationApi", () => ({
     createConversation: vi.fn(),
-    createMessage: vi.fn(),
+    generateMessage: vi.fn(),
     deleteConversation: vi.fn(),
     listConversations: vi.fn(),
     listMessages: vi.fn(),
@@ -51,7 +51,13 @@ describe("ConversationWorkspace", () => {
         vi.mocked(listConversations).mockResolvedValue(page([first]));
         vi.mocked(listMessages).mockResolvedValue(page([userMessage]));
         vi.mocked(createConversation).mockResolvedValue({ ...first, conversationId: "conversation-2", title: "New conversation", messageCount: 0 });
-        vi.mocked(createMessage).mockResolvedValue({ ...userMessage, messageId: "message-2", sequenceNumber: 2, content: "One more" });
+        vi.mocked(generateMessage).mockResolvedValue({
+            conversationId: "conversation-2",
+            userMessage: { ...userMessage, messageId: "message-2", sequenceNumber: 2, content: "One more" },
+            assistantMessage: { ...userMessage, messageId: "message-3", sequenceNumber: 3, role: "ASSISTANT", content: "Here is the explanation." },
+            model: "local-model",
+            usage: null,
+        });
         vi.mocked(renameConversation).mockResolvedValue({ ...first, title: "Renamed Java" });
         vi.mocked(deleteConversation).mockResolvedValue(undefined);
     });
@@ -63,11 +69,11 @@ describe("ConversationWorkspace", () => {
         render(<ConversationWorkspace getAccessToken={token} onAuthenticationExpired={authExpired} />);
 
         expect(await screen.findByRole("heading", { name: "Java design" })).toBeInTheDocument();
-        expect(screen.getByText(/AI responses will be introduced in a future milestone/)).toBeInTheDocument();
+        expect(screen.getByText(/assistant replies are saved to your private workspace/)).toBeInTheDocument();
         expect(screen.queryByText("Hello, how can I help?")).not.toBeInTheDocument();
     });
 
-    it("creates a conversation and persists a user message", async () => {
+    it("creates a conversation and shows the persisted user and generated assistant messages", async () => {
         const user = userEvent.setup();
         render(<ConversationWorkspace getAccessToken={token} onAuthenticationExpired={authExpired} />);
         await screen.findByRole("heading", { name: "Java design" });
@@ -77,8 +83,9 @@ describe("ConversationWorkspace", () => {
         await user.type(screen.getByRole("textbox", { name: "Message" }), "One more");
         await user.click(screen.getByRole("button", { name: "Send message" }));
 
-        expect(createMessage).toHaveBeenCalledWith("conversation-2", "One more", token);
+        expect(generateMessage).toHaveBeenCalledWith("conversation-2", "One more", expect.any(String), token);
         expect(await screen.findByText("One more")).toBeInTheDocument();
+        expect(await screen.findByText("Here is the explanation.")).toBeInTheDocument();
     });
 
     it("renames a conversation and asks before deleting it", async () => {

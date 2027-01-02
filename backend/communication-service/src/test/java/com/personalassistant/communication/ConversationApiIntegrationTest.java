@@ -85,7 +85,9 @@ class ConversationApiIntegrationTest {
                 throw new JwtValidationException("Invalid or expired test token", List.of(new OAuth2Error("invalid_token")));
             }
             return Jwt.withTokenValue(token).header("alg", "RS256").claim("iss", ISSUER)
-                    .claim("aud", List.of("assistant-api")).claim("sub", token).build();
+                    .claim("aud", List.of("assistant-api")).claim("sub", token)
+                    .claim("azp", token.equals("service-token") ? "ai-orchestration-service" : "personal-assistant-web")
+                    .build();
         });
         when(identityClient.authorize("user-a")).thenReturn(new IdentityAuthorization(USER_A, "ACTIVE"));
         when(identityClient.authorize("user-b")).thenReturn(new IdentityAuthorization(USER_B, "ACTIVE"));
@@ -173,6 +175,92 @@ class ConversationApiIntegrationTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         mvc.perform(get("/api/v1/conversations?page=-1").header("Authorization", "Bearer user-a"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void turnIdempotencyRejectsChangedContentAndReusesPersistedAssistantResponse() throws Exception {
+        String created = mvc.perform(post("/api/v1/conversations").header("Authorization", "Bearer user-a")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Turn\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.conversationId");
+        String key = UUID.randomUUID().toString();
+        String body = "{\"content\":\"Explain records\"}";
+
+        mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer user-a").header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        String first = mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer service-token").header("X-User-Authorization", "Bearer user-a")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("READY"))
+                .andReturn().getResponse().getContentAsString();
+        String turnId = com.jayway.jsonpath.JsonPath.read(first, "$.turnId");
+        mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer service-token").header("X-User-Authorization", "Bearer user-a")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.turnId").value(turnId));
+        mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer service-token").header("X-User-Authorization", "Bearer user-a")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"different\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+        mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer service-token").header("X-User-Authorization", "Bearer user-a")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"another turn\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TURN_IN_PROGRESS"));
+
+        mvc.perform(post("/internal/v1/conversation-turns/{turnId}/claim", turnId))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/internal/v1/conversation-turns/{turnId}/claim", turnId)
+                        .header("Authorization", "Bearer user-a"))
+                .andExpect(status().isForbidden());
+        String claim = mvc.perform(post("/internal/v1/conversation-turns/{turnId}/claim", turnId)
+                        .header("Authorization", "Bearer service-token"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PROCESSING"))
+                .andReturn().getResponse().getContentAsString();
+        String claimToken = com.jayway.jsonpath.JsonPath.read(claim, "$.claimToken");
+        mvc.perform(post("/internal/v1/conversation-turns/{turnId}/complete", turnId)
+                        .header("Authorization", "Bearer service-token").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"claimToken\":\"" + claimToken + "\",\"content\":\"Persisted answer\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ASSISTANT"));
+        mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                        .header("Authorization", "Bearer service-token").header("X-User-Authorization", "Bearer user-a")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.assistantMessage.content").value("Persisted answer"));
+        mvc.perform(get("/api/v1/conversations/{id}/messages", id).header("Authorization", "Bearer user-a"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].role").value("USER"))
+                .andExpect(jsonPath("$.data[1].role").value("ASSISTANT"));
+    }
+
+    @Test
+    void concurrentDuplicateReservationsShareOneTurn() throws Exception {
+        String created = mvc.perform(post("/api/v1/conversations").header("Authorization", "Bearer user-a")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Concurrent turn\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.conversationId");
+        String key = UUID.randomUUID().toString();
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<String> reserve = () -> mvc.perform(post("/api/v1/conversations/{id}/turns", id)
+                            .header("Authorization", "Bearer service-token")
+                            .header("X-User-Authorization", "Bearer user-a").header("Idempotency-Key", key)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"same request\"}"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var first = executor.submit(reserve);
+            var second = executor.submit(reserve);
+            String firstTurn = com.jayway.jsonpath.JsonPath.read(first.get(10, java.util.concurrent.TimeUnit.SECONDS), "$.turnId");
+            String secondTurn = com.jayway.jsonpath.JsonPath.read(second.get(10, java.util.concurrent.TimeUnit.SECONDS), "$.turnId");
+            org.junit.jupiter.api.Assertions.assertEquals(firstTurn, secondTurn);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
 }

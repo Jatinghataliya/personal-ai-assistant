@@ -3,9 +3,12 @@ package com.personalassistant.communication.service;
 import com.personalassistant.communication.domain.Conversation;
 import com.personalassistant.communication.domain.Message;
 import com.personalassistant.communication.domain.PageResult;
+import com.personalassistant.communication.domain.TurnClaim;
+import com.personalassistant.communication.domain.TurnReservation;
 import com.personalassistant.communication.persistence.ConversationRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
+import java.time.Duration;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,10 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ConversationApplicationService {
     private final ConversationRepository repository;
     private final MeterRegistry meterRegistry;
+    private final Duration turnLease;
 
-    public ConversationApplicationService(ConversationRepository repository, MeterRegistry meterRegistry) {
+    public ConversationApplicationService(ConversationRepository repository, MeterRegistry meterRegistry,
+                                          @org.springframework.beans.factory.annotation.Value("${conversation.turn-lease:120s}") Duration turnLease) {
         this.repository = repository;
         this.meterRegistry = meterRegistry;
+        this.turnLease = turnLease;
     }
 
     @Transactional
@@ -55,6 +61,33 @@ public class ConversationApplicationService {
         Message created = repository.createUserMessage(userId, conversationId, content);
         meterRegistry.counter("communication.messages.created", "role", "USER").increment();
         return created;
+    }
+
+    @Transactional
+    public TurnReservation reserveTurn(UUID userId, UUID conversationId, UUID idempotencyKey, String content) {
+        return repository.reserveTurn(userId, conversationId, idempotencyKey, content);
+    }
+
+    @Transactional
+    public TurnClaim claimTurn(UUID turnId) {
+        return repository.claimTurn(turnId, turnLease);
+    }
+
+    @Transactional
+    public Message completeTurn(UUID turnId, UUID claimToken, String content) {
+        Message response = repository.completeTurn(turnId, claimToken, content);
+        meterRegistry.counter("communication.messages.created", "role", "ASSISTANT").increment();
+        return response;
+    }
+
+    @Transactional
+    public void releaseTurn(UUID turnId, UUID claimToken) {
+        repository.releaseTurn(turnId, claimToken);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<Message> recentContext(UUID userId, UUID conversationId, int limit) {
+        return repository.recentContext(userId, conversationId, limit);
     }
 
     @Transactional(readOnly = true)

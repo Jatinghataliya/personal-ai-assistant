@@ -7,6 +7,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -32,9 +36,19 @@ public class LlmGatewaySecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .anyRequest().authenticated())
+                        .requestMatchers("/actuator/prometheus").access(allowedClients("ai-orchestration-service", "prometheus-scraper"))
+                        .anyRequest().access(allowedClients("ai-orchestration-service")))
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    private static AuthorizationManager<RequestAuthorizationContext> allowedClients(String... clientIds) {
+        return (authentication, context) -> {
+            var current = authentication.get();
+            boolean allowed = current instanceof JwtAuthenticationToken token
+                    && java.util.Arrays.asList(clientIds).contains(token.getToken().getClaimAsString("azp"));
+            return new AuthorizationDecision(allowed);
+        };
     }
 
     private static final class LazyOidcJwtDecoder implements JwtDecoder {

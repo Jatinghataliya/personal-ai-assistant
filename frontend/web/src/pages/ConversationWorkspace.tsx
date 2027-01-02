@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
     Check,
@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import {
     createConversation,
-    createMessage,
+    generateMessage,
     deleteConversation,
     listConversations,
     listMessages,
@@ -69,6 +69,7 @@ export function ConversationWorkspace({
     const [loadingConversations, setLoadingConversations] = useState(true);
     const [loadingMessages, setLoadingMessages] = useState(false);
     const [pending, setPending] = useState<string | null>(null);
+    const retryKey = useRef<{ conversationId: string; content: string; key: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const run = useCallback(
@@ -213,11 +214,17 @@ export function ConversationWorkspace({
         const content = draft.trim();
         if (!content || !activeConversation || pending) return;
         setPending("send");
-        const created = await run(() =>
-            createMessage(activeConversation.conversationId, content, getAccessToken),
+        const prior = retryKey.current;
+        const key = prior?.conversationId === activeConversation.conversationId && prior.content === content
+            ? prior.key
+            : crypto.randomUUID();
+        retryKey.current = { conversationId: activeConversation.conversationId, content, key };
+        const generated = await run(() =>
+            generateMessage(activeConversation.conversationId, content, key, getAccessToken),
         );
-        if (created) {
-            setMessages((current) => [...current, created]);
+        if (generated) {
+            retryKey.current = null;
+            setMessages((current) => [...current, generated.userMessage, generated.assistantMessage]);
             setDraft("");
             const updated = await run(refreshList);
             if (updated) {
@@ -356,7 +363,7 @@ export function ConversationWorkspace({
                                 <div className="message-empty-state">
                                     <div className="empty-icon"><MessageSquareText aria-hidden="true" size={19} /></div>
                                     <h3>Start the conversation</h3>
-                                    <p>Messages are saved to your private workspace. AI responses will be introduced in a future milestone.</p>
+                                    <p>Your messages and assistant replies are saved to your private workspace.</p>
                                 </div>
                             ) : (
                                 messages.map((message) => (
@@ -374,7 +381,7 @@ export function ConversationWorkspace({
                             <label className="sr-only" htmlFor="message-content">Message</label>
                             <textarea
                                 id="message-content"
-                                maxLength={16000}
+                        maxLength={8000}
                                 onChange={(event) => setDraft(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

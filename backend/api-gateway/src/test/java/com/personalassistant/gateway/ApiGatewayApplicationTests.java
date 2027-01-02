@@ -73,6 +73,13 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void llmGatewayHasNoPublicGatewayRoute() {
+        client().post().uri("/api/v1/llm/internal/v1/chat/completions")
+                .header("Authorization", "Bearer valid-test-token")
+                .exchange().expectStatus().isNotFound();
+    }
+
+    @Test
     void livenessAndReadinessArePublicAndPrometheusRequiresAuthentication() {
         client().get().uri("/actuator/health/liveness").exchange()
                 .expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("UP");

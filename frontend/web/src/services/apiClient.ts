@@ -25,6 +25,7 @@ export async function apiRequest<T>(
     getAccessToken: AccessTokenProvider,
     body?: unknown,
     timeoutMs = 8_000,
+    extraHeaders: Record<string, string> = {},
 ): Promise<T> {
     let token: string;
     try {
@@ -56,6 +57,7 @@ export async function apiRequest<T>(
                 ...(body === undefined
                     ? {}
                     : { "Content-Type": "application/json" }),
+                ...extraHeaders,
             },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             signal: controller.signal,

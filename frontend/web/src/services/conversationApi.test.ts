@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMessage, listConversations } from "./conversationApi";
+import { createMessage, generateMessage, listConversations } from "./conversationApi";
 
 function response(body: unknown, status = 200) {
     return {
@@ -54,5 +54,18 @@ describe("conversation API client", () => {
         await expect(listConversations(async () => { throw new Error("expired"); }))
             .rejects.toMatchObject({ status: 401, code: "AUTHENTICATION_REQUIRED" });
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("sends AI turns with a stable idempotency header and bounded long request timeout", async () => {
+        vi.stubEnv("VITE_API_BASE_URL", "http://localhost:8080");
+        const fetchMock = vi.fn(async () => response({}));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await generateMessage("conversation-1", "Hello", "idempotency-key", async () => "token");
+
+        const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(new Headers(init.headers).get("Authorization")).toBe("Bearer token");
+        expect(new Headers(init.headers).get("Idempotency-Key")).toBe("idempotency-key");
+        expect(init.signal).toBeDefined();
     });
 });

@@ -4,6 +4,19 @@ server:
 spring:
   application:
     name: ai-orchestration-service
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/personal-assistant-local/protocol/openid-connect/token}
+        registration:
+          ai-orchestration-service:
+            provider: keycloak
+            client-id: ${AI_ORCHESTRATION_CLIENT_ID:ai-orchestration-service}
+            client-secret: ${AI_ORCHESTRATION_CLIENT_SECRET:}
+            authorization-grant-type: client_credentials
+            client-authentication-method: client_secret_basic
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -22,6 +35,15 @@ security:
   tokens:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/personal-assistant-local}
     api-audience: ${KEYCLOAK_API_AUDIENCE:assistant-api}
+
+conversation:
+  communication-service-url: ${COMMUNICATION_SERVICE_URL:http://localhost:8082}
+  llm-gateway-url: ${LLM_GATEWAY_SERVICE_URL:http://localhost:8084}
+  max-recent-messages: ${AI_MAX_RECENT_MESSAGES:20}
+  max-input-characters: ${AI_MAX_INPUT_CHARACTERS:8000}
+  context-token-budget: ${LLM_CONTEXT_TOKEN_BUDGET:8000}
+  max-output-tokens: ${LLM_MAX_OUTPUT_TOKENS:1000}
+  request-timeout: ${AI_REQUEST_TIMEOUT:85s}
 
 management:
   otlp:

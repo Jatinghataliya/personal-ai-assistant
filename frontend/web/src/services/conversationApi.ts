@@ -113,3 +113,27 @@ export function createMessage(
         { content },
     );
 }
+
+export interface GeneratedTurn {
+    conversationId: string;
+    userMessage: Message;
+    assistantMessage: Message;
+    model: string | null;
+    usage: { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null } | null;
+}
+
+export function generateMessage(
+    conversationId: string,
+    content: string,
+    idempotencyKey: string,
+    getAccessToken: AccessTokenProvider,
+): Promise<GeneratedTurn> {
+    return apiRequest(
+        `/api/v1/ai/conversations/${encodeURIComponent(conversationId)}/messages`,
+        "POST",
+        getAccessToken,
+        { content },
+        95_000,
+        { "Idempotency-Key": idempotencyKey },
+    );
+}

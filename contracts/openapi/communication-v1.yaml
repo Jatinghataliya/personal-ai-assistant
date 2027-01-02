@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Personal Assistant Conversation API
   version: 1.0.0
-  description: Conversation and user-message persistence. M9 does not generate assistant replies.
+  description: Conversation persistence and service-protected turn coordination. AI submission contract is in ai-v1.yaml.
 servers:
   - url: http://localhost:8080
     description: Local API Gateway
@@ -127,6 +127,69 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/conversations/{conversationId}/turns:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: { type: string, format: uuid }
+      - name: X-User-Authorization
+        in: header
+        required: true
+        description: Original user bearer token, validated by Communication Service for active identity and ownership.
+        schema: { type: string }
+    post:
+      operationId: reserveConversationTurn
+      summary: Persist an idempotent user turn for orchestration
+      description: Authorization must be an ai-orchestration-service client-credentials token. This endpoint is not for browser clients.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 8000 }
+      responses:
+        '200':
+          description: Existing or newly reserved turn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TurnReservation' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /api/v1/conversations/{conversationId}/context:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - name: X-User-Authorization
+        in: header
+        required: true
+        description: Original user bearer token, validated by Communication Service for active identity and ownership.
+        schema: { type: string }
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    get:
+      operationId: getRecentConversationContext
+      summary: Retrieve owner-scoped context for orchestration
+      description: Authorization must be an ai-orchestration-service client-credentials token. This endpoint is not for browser clients.
+      responses:
+        '200':
+          description: Chronological message context
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
     get:
       operationId: listMessages
       summary: List message history in ascending sequence order
@@ -194,6 +257,17 @@ components:
         role: { type: string, enum: [USER, ASSISTANT, SYSTEM] }
         content: { type: string, maxLength: 16000 }
         createdAt: { type: string, format: date-time }
+    TurnReservation:
+      type: object
+      required: [turnId, status, userMessage]
+      properties:
+        turnId: { type: string, format: uuid }
+        status: { type: string, enum: [READY, PROCESSING, COMPLETED] }
+        userMessage: { $ref: '#/components/schemas/Message' }
+        assistantMessage:
+          oneOf:
+            - $ref: '#/components/schemas/Message'
+            - type: 'null'
     PageMetadata:
       type: object
       required: [number, size, totalElements, totalPages]

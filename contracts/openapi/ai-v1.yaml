@@ -1,0 +1,80 @@
+openapi: 3.1.0
+info:
+  title: Personal AI Assistant AI Conversation API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/ai/conversations/{conversationId}/messages:
+    post:
+      operationId: generateConversationReply
+      summary: Persist a user message and generate one assistant reply
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A UUID reused only when retrying the same message content.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 8000 }
+      responses:
+        "200":
+          description: Both persisted messages and provider usage metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversationId, userMessage, assistantMessage]
+                properties:
+                  conversationId: { type: string, format: uuid }
+                  userMessage: { $ref: "#/components/schemas/Message" }
+                  assistantMessage: { $ref: "#/components/schemas/Message" }
+                  model: { type: [string, "null"] }
+                  usage:
+                    oneOf:
+                      - $ref: "#/components/schemas/Usage"
+                      - type: "null"
+        "400": { description: Invalid input or message exceeds configured limit. }
+        "401": { description: Missing or invalid user access token. }
+        "403": { description: User identity is not active or does not own the conversation. }
+        "404": { description: Conversation not found. }
+        "409": { description: Idempotency conflict or another turn is active. }
+        "502": { description: Provider returned an unusable response. }
+        "503": { description: Required service or provider is unavailable. }
+        "504": { description: Model request timed out. }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Message:
+      type: object
+      required: [messageId, conversationId, sequenceNumber, role, content, createdAt]
+      properties:
+        messageId: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        sequenceNumber: { type: integer, format: int64 }
+        role: { type: string, enum: [USER, ASSISTANT, SYSTEM] }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+    Usage:
+      type: object
+      properties:
+        promptTokens: { type: [integer, "null"] }
+        completionTokens: { type: [integer, "null"] }
+        totalTokens: { type: [integer, "null"] }

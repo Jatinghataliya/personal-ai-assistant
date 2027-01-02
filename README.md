@@ -1,12 +1,12 @@
 # Personal AI Assistant
 
-A Java 21, Spring Boot multi-module project for a personal AI assistant. It includes Keycloak-backed web authentication and the M9 conversation and user-message persistence vertical slice; assistant response generation remains future work.
+A Java 21, Spring Boot multi-module project for a personal AI assistant. It includes Keycloak-backed web authentication, durable conversation history and the M10 synchronous AI conversation flow.
 
 ## Technology stack
 
 - Java 21
 - Spring Boot 4.2.1
-- Spring AI 2.1.1 (dependencies are present in the LLM Gateway; no model calls are implemented)
+- Spring AI 2.1.1 (provider integration is isolated in the LLM Gateway)
 - Spring Cloud 2026.0.1
 - Maven multi-module build
 - React, TypeScript and Vite frontend with Keycloak authentication foundation
@@ -42,8 +42,8 @@ personal-ai-assistant/
 | API Gateway | 8080 | Validates Keycloak access tokens and routes Identity and platform APIs. |
 | Identity Service | 8081 | Validates Keycloak access tokens and manages application profiles, lifecycle, roles and current authorization state. |
 | Communication Service | 8082 | Owns conversation and message persistence, conversation ownership and message ordering. |
-| AI Orchestration Service | 8083 | Orchestration service application shell; workflows and agents are not implemented. |
-| LLM Gateway | 8084 | LLM integration service shell; provider calls are not implemented. |
+| AI Orchestration Service | 8083 | Owns deterministic conversation generation flow and coordinates Communication Service and LLM Gateway. |
+| LLM Gateway | 8084 | Owns provider selection, bounded model invocation and response normalization. |
 
 Each service exposes Actuator health and info endpoints. Health details are hidden.
 
@@ -147,6 +147,28 @@ From the repository root:
 ```
 
 The same command is run by GitHub Actions on pushes and pull requests.
+
+## AI conversation generation (M10)
+
+The browser submits `POST /api/v1/ai/conversations/{conversationId}/messages` to the Gateway with the user's bearer token and a UUID `Idempotency-Key`. Orchestration forwards the user token only to Communication Service, which validates the active application identity and conversation ownership before reserving the persisted user turn. The helper turn/context endpoints also require Orchestration's Keycloak client-credentials token; a browser cannot reserve or lock a turn directly. Orchestration uses that service token for internal Communication turn claim/complete/release calls and LLM Gateway requests. The user's token is never forwarded to the LLM Gateway.
+
+The turn reservation is database-backed. Reusing a key with different content returns `409`; the same key and content returns the stored user message. A completed turn returns its persisted assistant reply without another model call. A claim/lease prevents concurrent duplicate generation. The user message is committed before generation; failed generation releases the claim so that the same key can be retried. Assistant persistence must succeed before the API returns a successful reply. An ambiguous response can cause another model invocation on retry, but the database claim and role/key constraint prevent duplicate persisted replies.
+
+Configuration lives in ignored `.env`; `.env.example` lists the variables and safe defaults. Ollama is the default provider. Start Ollama separately and fetch the configured model once:
+
+Docker Compose reads `.env` for the Keycloak client secret. Spring Boot services launched on the host do not load `.env` automatically; export the needed variables into the terminal/session that starts Orchestration and LLM Gateway (or use your local environment manager). Keep the same `AI_ORCHESTRATION_CLIENT_SECRET` value in the host process and Keycloak Compose environment.
+
+```powershell
+ollama pull llama3.2:3b
+```
+
+The Gateway uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. To use OpenAI instead, set `LLM_PROVIDER=openai`, provide `OPENAI_API_KEY` in ignored `.env`, and optionally set `OPENAI_MODEL`. Both provider integrations are compiled in; the selected provider is configured at startup. Do not put provider credentials in the realm JSON, source files, command history or logs.
+
+Initial tunable limits are `AI_MAX_RECENT_MESSAGES=20`, `AI_MAX_INPUT_CHARACTERS=8000`, `LLM_CONTEXT_TOKEN_BUDGET=8000`, `LLM_MAX_OUTPUT_TOKENS=1000`, `LLM_MAX_CONCURRENT_REQUESTS=3`, and `AI_REQUEST_TIMEOUT=85s`. The Gateway's public AI route timeout is `AI_REQUEST_TIMEOUT_MS=90000`. Provider timeout defaults to 75 seconds. Values are starting limits and can be adjusted through environment configuration.
+
+Conversation text is sent to the selected provider as required to generate a reply. Application metrics use only bounded outcome/provider/kind labels; prompts, messages, tokens and provider credentials are not logged or placed in metric labels. The LLM Gateway internal endpoint is not routed publicly by the API Gateway.
+
+The public request and response are described in [`contracts/openapi/ai-v1.yaml`](contracts/openapi/ai-v1.yaml). Internal claim/complete/release endpoints are service-only and protected by the `ai-orchestration-service` Keycloak client identity.
 
 ## Run a service
 

@@ -27,7 +27,7 @@ class ConversationApplicationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ConversationApplicationService(repository, new SimpleMeterRegistry());
+        service = new ConversationApplicationService(repository, new SimpleMeterRegistry(), java.time.Duration.ofSeconds(120));
     }
 
     @Test
